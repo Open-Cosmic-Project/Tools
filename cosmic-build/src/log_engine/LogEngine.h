@@ -12,7 +12,7 @@ enum class Level { DEBUG, INFO, WARN, ERROR };
 
 class Logger {
 public:
-    Logger(const std::string& file_path);
+    explicit Logger(const std::string& file_path, bool also_stdout = true);
     ~Logger();
 
     void log(Level level, const std::string& message);
@@ -24,7 +24,8 @@ public:
     void error(const std::string& msg) { log(Level::ERROR, msg); }
 
 private:
-    std::ofstream out_;        // Stream to log file (or stdout)
+    std::ofstream file_out_;   // Stream to log file
+    bool also_stdout_;         // Whether to mirror to stdout in real-time
     std::mutex mtx_;           // Protect concurrent writes
     std::string level_to_string(Level lvl) const;
     std::string timestamp() const;

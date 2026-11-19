@@ -8,19 +8,44 @@
 set -euo pipefail
 
 PRODUCT="${1:-phone}"
-CHANNEL="${2:-nebula}"
+CHANNEL="${2:-eventhorizon}"
 TARGET_ARCH="${3:-arm64}"
+TARGET="$TARGET_ARCH"
 ROOT_DIR="${4:-.}"
-BUILD_DIR="${5:-out/${TARGET_ARCH}-${PRODUCT}}"
+BUILD_DIR="${5:-out/${PRODUCT}-${TARGET_ARCH}}"
 
-mkdir -p "$BUILD_DIR"
+BIN_DIR="$BUILD_DIR/bin"
+TEMP_DIR="$BUILD_DIR/temp"
+LOGS_DIR="$BUILD_DIR/logs"
+
+mkdir -p "$BIN_DIR" "$TEMP_DIR" "$LOGS_DIR" "$TEMP_DIR/kernel"
 NINJA_FILE="$BUILD_DIR/build.ninja"
 
+# Configuración de compilación cruzada por arquitectura objetivo
 CROSS_PREFIX=""
+CXX_COMPILER="g++"
+KERNEL_ARCH="arm64"
+GO_ARCH="arm64"
+RUST_TARGET="aarch64-unknown-linux-gnu"
+
 if [ "$TARGET_ARCH" = "arm64" ]; then
     CROSS_PREFIX="aarch64-linux-gnu-"
+    CXX_COMPILER="aarch64-linux-gnu-g++"
+    KERNEL_ARCH="arm64"
+    GO_ARCH="arm64"
+    RUST_TARGET="aarch64-unknown-linux-gnu"
 elif [ "$TARGET_ARCH" = "riscv64" ]; then
     CROSS_PREFIX="riscv64-linux-gnu-"
+    CXX_COMPILER="g++"
+    KERNEL_ARCH="riscv"
+    GO_ARCH="riscv64"
+    RUST_TARGET="riscv64gc-unknown-linux-gnu"
+elif [ "$TARGET_ARCH" = "x86_64" ]; then
+    CROSS_PREFIX=""
+    CXX_COMPILER="g++"
+    KERNEL_ARCH="x86_64"
+    GO_ARCH="amd64"
+    RUST_TARGET="x86_64-unknown-linux-gnu"
 fi
 
 JOBS="$(nproc)"
@@ -35,57 +60,135 @@ include $ROOT_DIR/tools/cosmic-build/ninja/rules.ninja
 
 jobs = $JOBS
 arch = $TARGET_ARCH
+kernel_arch = $KERNEL_ARCH
+go_arch = $GO_ARCH
+rust_target = $RUST_TARGET
 cross = $CROSS_PREFIX
+cxx = $CXX_COMPILER
+product = $PRODUCT
+channel = $CHANNEL
 root_dir = $ROOT_DIR
 out_dir = $BUILD_DIR
 
-# Marcador phony para forzar que Cargo/Go verifiquen incrementalmente
+# Marcador phony para forzar verificación incremental
 build ALWAYS: phony
 
-# --- Motor de logs C++ ---
-build $BUILD_DIR/bin/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp
-
-# --- Componentes Rust (Hito 1) ---
-build $ROOT_DIR/target/release/cinitd: cargo_package | ALWAYS
-  package = cinitd
-
-build $ROOT_DIR/target/release/kernel-root: cargo_package | ALWAYS
-  package = kernel-root
-
-build $ROOT_DIR/target/release/clauncher: cargo_package | ALWAYS
-  package = clauncher
-
-build $ROOT_DIR/target/release/sps: cargo_package | ALWAYS
-  package = sps
-
-build $ROOT_DIR/target/release/cosmic-repo: cargo_package | ALWAYS
-  package = cosmic-repo
-
-# --- Orquestador en Go ---
-build $BUILD_DIR/bin/corchd: go_build | ALWAYS
-  source_dir = $ROOT_DIR/core/corchd
+# ==============================================================================
+# ETAPA 1: Kernel + Base Initrd / Cmdline (CSH, Splash, CinitD)
+# ==============================================================================
 
 # --- Kernel Linux ---
 build $ROOT_DIR/kernel/linux/.config: kernel_config
   kernel_dir = $ROOT_DIR/kernel/linux
   config_file = $ROOT_DIR/kernel/configs/cosmicos_defconfig_$TARGET_ARCH
 
-build $BUILD_DIR/boot/Image.gz: kernel_image $ROOT_DIR/kernel/linux/.config
+build $BIN_DIR/Image.gz: kernel_image $ROOT_DIR/kernel/linux/.config
   kernel_dir = $ROOT_DIR/kernel/linux
+
+# --- Binarios base y early init ---
+build $BIN_DIR/cinitd: cargo_package | ALWAYS
+  package = cinitd
+  bin_name = cinitd
+
+build $BIN_DIR/kernel-root: cargo_package | ALWAYS
+  package = kernel-root
+  bin_name = kernel-root
+
+build $BIN_DIR/clauncher: cargo_package | ALWAYS
+  package = clauncher
+  bin_name = clauncher
+
+build $BIN_DIR/csh: csh_build | ALWAYS
+
+build $BIN_DIR/cosmic-splash: cargo_package | ALWAYS
+  package = cosmic-splash
+  bin_name = cosmic-splash
+
+build $BIN_DIR/corchd: go_build | ALWAYS
+  source_dir = $ROOT_DIR/core/corchd
+
+build $BIN_DIR/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp
+
+# --- Empaquetado Etapa 1: Initrd Base ---
+build $TEMP_DIR/initrd-base.img: package_base_initrd \$
+  $BIN_DIR/Image.gz \$
+  $BIN_DIR/cinitd \$
+  $BIN_DIR/kernel-root \$
+  $BIN_DIR/clauncher \$
+  $BIN_DIR/csh \$
+  $BIN_DIR/cosmic-splash \$
+  $BIN_DIR/corchd \$
+  $BIN_DIR/logengine
+
+# ==============================================================================
+# ETAPA 2: Interfaz Gráfica / UI (PhanteonWM, CreationDE, Cboard)
+# ==============================================================================
+
+build $BIN_DIR/phanteonwm: cargo_package | ALWAYS
+  package = phanteonwm
+  bin_name = phanteonwm
+
+build $BIN_DIR/cboard: cargo_package | ALWAYS
+  package = cboard
+  bin_name = cboard
+
+build $BIN_DIR/creationde: cpp_binary $ROOT_DIR/ui/creationde/src/main.cpp
+
+build $BIN_DIR/sps: cargo_package | ALWAYS
+  package = sps
+  bin_name = sps
+
+build $BIN_DIR/cosmic-repo: cargo_package | ALWAYS
+  package = cosmic-repo
+  bin_name = cosmic-repo
+
+# --- Empaquetado Etapa 2: Imagen UI ---
+build $TEMP_DIR/system-ui.img: package_ui_image \$
+  $BIN_DIR/phanteonwm \$
+  $BIN_DIR/creationde \$
+  $BIN_DIR/cboard \$
+  $BIN_DIR/sps \$
+  $BIN_DIR/cosmic-repo
+
+# ==============================================================================
+# ETAPA 3: Fusión Final en la UKI y Bundle de Disco Único
+# ==============================================================================
+
+build $BIN_DIR/cosmicos-$PRODUCT-$TARGET_ARCH.img: package_uki \$
+  $BIN_DIR/Image.gz \$
+  $TEMP_DIR/initrd-base.img \$
+  $TEMP_DIR/system-ui.img
 
 # --- Metas y Agrupaciones ---
 build milestone1: phony \$
-  $ROOT_DIR/target/release/cinitd \$
-  $ROOT_DIR/target/release/kernel-root \$
-  $ROOT_DIR/target/release/clauncher \$
-  $ROOT_DIR/target/release/sps \$
-  $ROOT_DIR/target/release/cosmic-repo \$
-  $BUILD_DIR/bin/corchd \$
-  $BUILD_DIR/bin/logengine
+  $BIN_DIR/cinitd \$
+  $BIN_DIR/kernel-root \$
+  $BIN_DIR/clauncher \$
+  $BIN_DIR/sps \$
+  $BIN_DIR/cosmic-repo \$
+  $BIN_DIR/corchd \$
+  $BIN_DIR/logengine
 
-build kernel: phony $BUILD_DIR/boot/Image.gz
+build kernel: phony $BIN_DIR/Image.gz
 
-build all: phony milestone1
+build csh: phony $BIN_DIR/csh
 
-default milestone1
+build cmdline: phony $BIN_DIR/csh
+
+build ui: phony \$
+  $BIN_DIR/phanteonwm \$
+  $BIN_DIR/cboard \$
+  $BIN_DIR/creationde
+
+build stage1: phony $TEMP_DIR/initrd-base.img
+
+build stage2: phony $TEMP_DIR/system-ui.img
+
+build uki: phony $BIN_DIR/cosmicos-$PRODUCT-$TARGET_ARCH.img
+
+build image: phony $BIN_DIR/cosmicos-$PRODUCT-$TARGET_ARCH.img
+
+build all: phony $BIN_DIR/cosmicos-$PRODUCT-$TARGET_ARCH.img
+
+default all
 EOF
