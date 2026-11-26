@@ -21,18 +21,22 @@ SYSROOT="$ROOT_DIR/toolchain/sysroot-${ARCH}"
 
 # Configuración del cross-compiler
 CC=""
+STRIP=""
 HOST_TRIPLE=""
 case "$ARCH" in
     arm64)
         CC="aarch64-linux-gnu-gcc"
+        STRIP="aarch64-linux-gnu-strip"
         HOST_TRIPLE="aarch64-linux-gnu"
         ;;
     riscv64)
         CC="riscv64-linux-gnu-gcc"
+        STRIP="riscv64-linux-gnu-strip"
         HOST_TRIPLE="riscv64-linux-gnu"
         ;;
     x86_64)
         CC="gcc"
+        STRIP="strip"
         HOST_TRIPLE=""
         ;;
     *)
@@ -44,52 +48,61 @@ esac
 # Verificar que el sysroot de ncurses existe
 if [ ! -d "$SYSROOT/include" ] || [ ! -d "$SYSROOT/lib" ]; then
     echo "[CSH] Error: sysroot de ncurses no encontrado en $SYSROOT" >&2
-    echo "[CSH] Ejecuta primero: tools/cosmic-build/ninja/build_ncurses.sh $ARCH" >&2
+    echo "[CSH] Ejecuta primero la compilación de ncurses para $ARCH" >&2
     exit 1
 fi
 
 cd "$CSH_SRC"
 
-# Limpiar build anterior si existe
-if [ -f Makefile ]; then
+# Solo reconfigura si no existe Makefile o si cambió la arquitectura
+NEEDS_CONFIGURE=0
+if [ ! -f Makefile ]; then
+    NEEDS_CONFIGURE=1
+elif [ ! -f ".csh_build_arch" ] || [ "$(cat .csh_build_arch 2>/dev/null)" != "$ARCH" ]; then
     make distclean 2>/dev/null || true
+    NEEDS_CONFIGURE=1
 fi
 
-echo "[CSH] Configurando CSH para $ARCH ($HOST_TRIPLE)..."
+if [ "$NEEDS_CONFIGURE" -eq 1 ]; then
+    echo "[CSH] Configurando CSH para $ARCH ($HOST_TRIPLE)..."
 
-# Configure con cross-compilation
-CONFIGURE_ARGS=(
-    --prefix=/usr
-    --disable-dynamic
-    --disable-gdbm
-    --disable-pcre
-    --enable-cap=no
-    --with-tcsetpgrp
-    --enable-multibyte
-    --enable-unicode9
-    --enable-function-subdirs
-    --enable-zsh-secure-free
-    --with-term-lib="ncursesw tinfow"
-    CPPFLAGS="-I$SYSROOT/include -I$SYSROOT/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
-    LDFLAGS="-L$SYSROOT/lib"
-    LIBS="-lncursesw -ltinfow"
-)
-
-if [ -n "$HOST_TRIPLE" ]; then
-    CONFIGURE_ARGS+=(
-        "--host=$HOST_TRIPLE"
-        "CC=$CC"
+    CONFIGURE_ARGS=(
+        --prefix=/usr
+        --disable-dynamic
+        --disable-gdbm
+        --disable-pcre
+        --enable-cap=no
+        --with-tcsetpgrp
+        --enable-multibyte
+        --enable-unicode9
+        --enable-function-subdirs
+        --enable-zsh-secure-free
+        --with-term-lib="ncursesw tinfow"
+        CPPFLAGS="-I$SYSROOT/include -I$SYSROOT/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
+        LDFLAGS="-L$SYSROOT/lib"
+        LIBS="-lncursesw -ltinfow"
     )
-fi
 
-./configure "${CONFIGURE_ARGS[@]}" 2>&1 | while IFS= read -r line; do
-    echo "[CSH/configure] $line"
-done
+    if [ -n "$HOST_TRIPLE" ]; then
+        CONFIGURE_ARGS+=(
+            "--host=$HOST_TRIPLE"
+            "CC=$CC"
+        )
+    fi
 
-CONFIG_EXIT=${PIPESTATUS[0]}
-if [ "$CONFIG_EXIT" -ne 0 ]; then
-    echo "[CSH] Error: configure falló con código $CONFIG_EXIT" >&2
-    exit 1
+    ./configure "${CONFIGURE_ARGS[@]}" 2>&1 | while IFS= read -r line; do
+        echo "[CSH/configure] $line"
+    done
+
+    CONFIG_EXIT=${PIPESTATUS[0]}
+    if [ "$CONFIG_EXIT" -ne 0 ]; then
+        echo "[CSH] Error: configure falló con código $CONFIG_EXIT" >&2
+        exit 1
+    fi
+
+    echo "$ARCH" > .csh_build_arch
+else
+    echo "[CSH] Reutilizando configuración existente para $ARCH"
 fi
 
 echo "[CSH] Compilando CSH..."
@@ -103,10 +116,11 @@ if [ "$MAKE_EXIT" -ne 0 ]; then
     exit 1
 fi
 
-# Copiar binario al directorio de salida
+# Copiar y strip el binario
 if [ -f "Src/zsh" ]; then
     cp "Src/zsh" "$OUT_BIN"
-    echo "[CSH] ✓ Binario CSH instalado en $OUT_BIN"
+    $STRIP "$OUT_BIN" 2>/dev/null || true
+    echo "[CSH] ✓ Binario CSH instalado en $OUT_BIN ($(du -h "$OUT_BIN" | cut -f1))"
     file "$OUT_BIN"
 else
     echo "[CSH] Error: no se encontró el binario Src/zsh después de la compilación" >&2
