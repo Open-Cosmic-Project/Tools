@@ -58,7 +58,7 @@ JOBS="$(nproc)"
 
 # Dispositivo cuyo fragmento de kernel se fusiona sobre el defconfig del producto.
 # Por ahora QEMU; para un teléfono real: COSMIC_DEVICE=<carpeta en device/>
-DEVICE="${COSMIC_DEVICE:-qemu-$TARGET_ARCH}"
+DEVICE="${COSMIC_DEVICE:-qemu-$PRODUCT-$TARGET_ARCH}"
 DEVICE_FRAGMENT="$ROOT_DIR/device/$DEVICE/kernel.config"
 PACKAGE_SCRIPT="$ROOT_DIR/tools/cosmic-build/ninja/package_image.sh"
 KCONFIG_SCRIPT="$ROOT_DIR/tools/cosmic-build/ninja/kconfig_merge.sh"
