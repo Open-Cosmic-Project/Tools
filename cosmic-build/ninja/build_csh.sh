@@ -7,18 +7,18 @@
 # Genera un binario de CSH para la arquitectura objetivo,
 # enlazando ncurses estática del sysroot del toolchain.
 #
-
+#
 set -euo pipefail
-
+#
 ARCH="${1:?Falta arquitectura (arm64|riscv64|x86_64)}"
 PRODUCT="${2:?Falta producto}"
 CHANNEL="${3:?Falta canal}"
 ROOT_DIR="${4:?Falta directorio raíz}"
 OUT_BIN="${5:?Falta ruta de salida del binario}"
-
+#
 CSH_SRC="$ROOT_DIR/core/csh"
 SYSROOT="$ROOT_DIR/toolchain/sysroot-${ARCH}"
-
+#
 # Configuración del cross-compiler
 CC=""
 STRIP=""
@@ -44,78 +44,63 @@ case "$ARCH" in
         exit 1
         ;;
 esac
-
+#
 # Verificar que el sysroot de ncurses existe
 if [ ! -d "$SYSROOT/include" ] || [ ! -d "$SYSROOT/lib" ]; then
     echo "[CSH] Error: sysroot de ncurses no encontrado en $SYSROOT" >&2
     echo "[CSH] Ejecuta primero la compilación de ncurses para $ARCH" >&2
     exit 1
 fi
-
+#
 cd "$CSH_SRC"
-
+#
 # Solo reconfigura si no existe Makefile o si cambió la arquitectura
 NEEDS_CONFIGURE=0
 if [ ! -f Makefile ]; then
     NEEDS_CONFIGURE=1
-elif [ ! -f ".csh_build_arch" ] || [ "$(cat .csh_build_arch 2>/dev/null)" != "$ARCH" ]; then
+elif [ ! -f .csh_build_arch ] || [ "$(cat .csh_build_arch 2>/dev/null)" != "$ARCH" ]; then
     make distclean 2>/dev/null || true
     NEEDS_CONFIGURE=1
 fi
-
+#
 if [ "$NEEDS_CONFIGURE" -eq 1 ]; then
     echo "[CSH] Configurando CSH para $ARCH ($HOST_TRIPLE)..."
-
-    CONFIGURE_ARGS=(
-        --prefix=/usr
-        --disable-dynamic
-        --disable-gdbm
-        --disable-pcre
-        --enable-cap=no
-        --with-tcsetpgrp
-        --enable-multibyte
-        --enable-unicode9
-        --enable-function-subdirs
-        --enable-zsh-secure-free
-        --with-term-lib="ncursesw tinfow"
-        CPPFLAGS="-I$SYSROOT/include -I$SYSROOT/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
-        LDFLAGS="-L$SYSROOT/lib"
-        LIBS="-lncursesw -ltinfow"
-    )
-
+#
+    export CPPFLAGS="-I$SYSROOT/include -I$SYSROOT/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
+    export LDFLAGS="-L$SYSROOT/lib"
+    export LIBS="-lncursesw -ltinfow"
+#
     if [ -n "$HOST_TRIPLE" ]; then
-        CONFIGURE_ARGS+=(
-            "--host=$HOST_TRIPLE"
-            "CC=$CC"
-        )
+        export CC="$CC"
+        export HOST_TRIPLE="$HOST_TRIPLE"
     fi
-
-    ./configure "${CONFIGURE_ARGS[@]}" 2>&1 | while IFS= read -r line; do
+#
+    ./configure --prefix=/usr --disable-dynamic --disable-gdbm --disable-pcre --enable-cap=no --with-tcsetpgrp --enable-multibyte --enable-unicode9 --enable-function-subdirs --enable-zsh-secure-free --with-term-lib="ncursesw tinfow" 2>&1 | while IFS= read -r line; do
         echo "[CSH/configure] $line"
     done
-
+#
     CONFIG_EXIT=${PIPESTATUS[0]}
     if [ "$CONFIG_EXIT" -ne 0 ]; then
         echo "[CSH] Error: configure falló con código $CONFIG_EXIT" >&2
         exit 1
     fi
-
+#
     echo "$ARCH" > .csh_build_arch
 else
     echo "[CSH] Reutilizando configuración existente para $ARCH"
 fi
-
+#
 echo "[CSH] Compilando CSH..."
 make -j"$(nproc)" 2>&1 | while IFS= read -r line; do
     echo "[CSH/make] $line"
 done
-
+#
 MAKE_EXIT=${PIPESTATUS[0]}
 if [ "$MAKE_EXIT" -ne 0 ]; then
     echo "[CSH] Error: make falló con código $MAKE_EXIT" >&2
     exit 1
 fi
-
+#
 # Copiar y strip el binario
 if [ -f "Src/zsh" ]; then
     cp "Src/zsh" "$OUT_BIN"
