@@ -35,6 +35,8 @@ rule package_ui_image
   command = $root_dir/tools/cosmic-build/ninja/package_image.sh --stage=ui-image $product $channel $arch $out_dir $root_dir $out
   description = UI (Etapa 2: Interfaz Gráfica [$product-$arch]) $out
 
-rule package_uki
-  command = $root_dir/tools/cosmic-build/ninja/package_image.sh --stage=uki $product $channel $arch $out_dir $root_dir $out
-  description = UKI (Etapa 3: Fusión Final UKI + Bundle [$product-$arch]) $out
+rule gcu_build
+  command = $root_dir/tools/cosmic-build/ninja/build_gcu.sh $arch $product $channel $root_dir $out
+  description = GCU (Core Utils $arch [$product]) $out
+  pool = console
+

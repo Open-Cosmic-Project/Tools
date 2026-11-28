@@ -113,6 +113,9 @@ build $BIN_DIR/cosmic-splash: cargo_package | ALWAYS
 build $BIN_DIR/corchd: go_build | ALWAYS
   source_dir = $ROOT_DIR/core/corchd\
 \
+build $BIN_DIR/gcu: gcu_build | ALWAYS
+  source_dir = $ROOT_DIR/core/gcu-fc\
+\
 build $BIN_DIR/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp\
 \
 # --- Empaquetado Etapa 1: Initrd Base ---\
