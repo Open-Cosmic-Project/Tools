@@ -37,8 +37,8 @@ rule package_ui_image
   description = UI_IMAGE
 
 rule gcu_build
-  command = $root_dir/tools/cosmic-build/ninja/build_gcu.sh $arch $product $channel $root_dir $out
-  description = GCU_BUILD
+  command = $root_dir/tools/cosmic-build/ninja/build_gcu.sh $target_arch $product $channel $root_dir $out
+  description = GCU
   pool = console
 
 rule package_uki

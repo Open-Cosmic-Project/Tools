@@ -35,23 +35,23 @@ GO_ARCH="arm64"
 RUST_TARGET="aarch64-unknown-linux-gnu"
 
 if [ "$TARGET_ARCH" = "arm64" ]; then
-    CROSS_PREFIX="aarch64-linux-gnu-"
-    CXX_COMPILER="aarch64-linux-gnu-g++"
-    KERNEL_ARCH="arm64"
-    GO_ARCH="arm64"
-    RUST_TARGET="aarch64-unknown-linux-gnu"
+  CROSS_PREFIX="aarch64-linux-gnu-"
+  CXX_COMPILER="aarch64-linux-gnu-g++"
+  KERNEL_ARCH="arm64"
+  GO_ARCH="arm64"
+  RUST_TARGET="aarch64-unknown-linux-gnu"
 elif [ "$TARGET_ARCH" = "riscv64" ]; then
-    CROSS_PREFIX="riscv64-linux-gnu-"
-    CXX_COMPILER="g++"
-    KERNEL_ARCH="riscv"
-    GO_ARCH="riscv64"
-    RUST_TARGET="riscv64gc-unknown-linux-gnu"
+  CROSS_PREFIX="riscv64-linux-gnu-"
+  CXX_COMPILER="g++"
+  KERNEL_ARCH="riscv"
+  GO_ARCH="riscv64"
+  RUST_TARGET="riscv64gc-unknown-linux-gnu"
 elif [ "$TARGET_ARCH" = "x86_64" ]; then
-    CROSS_PREFIX=""
-    CXX_COMPILER="g++"
-    KERNEL_ARCH="x86_64"
-    GO_ARCH="amd64"
-    RUST_TARGET="x86_64-unknown-linux-gnu"
+  CROSS_PREFIX=""
+  CXX_COMPILER="g++"
+  KERNEL_ARCH="x86_64"
+  GO_ARCH="amd64"
+  RUST_TARGET="x86_64-unknown-linux-gnu"
 fi
 
 JOBS="$(nproc)"
@@ -63,7 +63,7 @@ DEVICE_FRAGMENT="$ROOT_DIR/device/$DEVICE/kernel.config"
 PACKAGE_SCRIPT="$ROOT_DIR/tools/cosmic-build/ninja/package_image.sh"
 KCONFIG_SCRIPT="$ROOT_DIR/tools/cosmic-build/ninja/kconfig_merge.sh"
 
-cat <<EOF > "$NINJA_FILE"
+cat <<EOF >"$NINJA_FILE"
 # Grafo de compilación generado por cosmic-build
 # Producto: $PRODUCT | Canal: $CHANNEL | Objetivo: $TARGET_ARCH
 
@@ -121,8 +121,8 @@ build $BIN_DIR/cosmic-splash: cargo_package | ALWAYS
 build $BIN_DIR/corchd: go_build | ALWAYS
   source_dir = $ROOT_DIR/core/corchd
 
-build $BIN_DIR/gcu: gcu_build | ALWAYS
-  source_dir = $ROOT_DIR/core/gcu-fc
+build $TEMP_DIR/gcu/stamp: gcu_build | $ROOT_DIR/tools/cosmic-build/ninja/build_gcu.sh
+  target_arch = $TARGET_ARCH
 
 build $BIN_DIR/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp
 
