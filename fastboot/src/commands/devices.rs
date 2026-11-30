@@ -6,7 +6,8 @@ use cosmic_usb::UsbTransport;
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("Buscando dispositivos en modo fastboot...");
 
-    let dispositivos = UsbTransport::scan_fastboot_devices()?;
+    let transport = UsbTransport::new();
+    let dispositivos = transport.scan_fastboot_devices()?;
 
     if dispositivos.is_empty() {
         println!("No se encontraron dispositivos en modo fastboot.");
@@ -18,7 +19,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     println!("{}", "-".repeat(55));
 
     for dev in &dispositivos {
-        println!("{:<20} {:<15} {:<20}", dev.serial, dev.mode, dev.product);
+        println!("{:<20} {:<15} {:<20}", dev.serial, dev.state, dev.product);
     }
 
     println!();

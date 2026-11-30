@@ -214,7 +214,7 @@ UKI_STUB="${UKI_STUB:-$ROOT_DIR/toolchain/uki/$UKI_STUB_NAME}"
 
 # Línea de comandos del kernel: en eventhorizon se deja el log completo
 if [ "$CHANNEL" = "eventhorizon" ]; then
-    KERNEL_CMDLINE_EXTRA="loglevel=7"
+    KERNEL_CMDLINE_EXTRA="earlycon=pl011,0x9000000 efi=debug loglevel=7"
 else
     KERNEL_CMDLINE_EXTRA="quiet splash"
 fi

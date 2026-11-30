@@ -23,7 +23,7 @@ const BANNER: &str = r#"
 
 /// Muestra la ayuda de uso del programa.
 fn mostrar_ayuda() {
-    println!("{BANNER}");
+    println!("{}", BANNER);
     println!("Uso: cosmic-fastboot <comando> [argumentos]");
     println!();
     println!("Comandos disponibles:");
@@ -46,8 +46,6 @@ fn mostrar_ayuda() {
 }
 
 fn main() {
-    env_logger::init();
-
     let args: Vec<String> = env::args().collect();
 
     if args.len() < 2 {
@@ -62,7 +60,7 @@ fn main() {
 
         "flash" => {
             if args.len() < 4 {
-                eprintln!("\x1b[31mError:\x1b[0m el comando 'flash' requiere <partición> e <imagen>");
+                eprintln!("Error: el comando 'flash' requiere <partición> e <imagen>");
                 eprintln!("Uso: cosmic-fastboot flash <partición> <imagen>");
                 process::exit(1);
             }
@@ -71,7 +69,7 @@ fn main() {
 
         "erase" => {
             if args.len() < 3 {
-                eprintln!("\x1b[31mError:\x1b[0m el comando 'erase' requiere <partición>");
+                eprintln!("Error: el comando 'erase' requiere <partición>");
                 eprintln!("Uso: cosmic-fastboot erase <partición>");
                 process::exit(1);
             }
@@ -82,13 +80,13 @@ fn main() {
 
         "unlock" => commands::unlock::run(),
 
-        "reboot" => commands::reboot::run(None),
+        "reboot" => commands::reboot::run(),
 
-        "reboot-bootloader" => commands::reboot::run(Some("bootloader")),
+        "reboot-bootloader" => commands::reboot::run(),
 
         "getvar" => {
             if args.len() < 3 {
-                eprintln!("\x1b[31mError:\x1b[0m el comando 'getvar' requiere <variable>");
+                eprintln!("Error: el comando 'getvar' requiere <variable>");
                 eprintln!("Uso: cosmic-fastboot getvar <variable>");
                 process::exit(1);
             }
@@ -97,11 +95,13 @@ fn main() {
 
         "oem" => {
             if args.len() < 3 {
-                eprintln!("\x1b[31mError:\x1b[0m el comando 'oem' requiere al menos un argumento");
+                eprintln!("Error: el comando 'oem' requiere al menos un argumento");
                 eprintln!("Uso: cosmic-fastboot oem <comando> [args...]");
                 process::exit(1);
             }
-            commands::oem::run(&args[2..])
+            let cmd = &args[2];
+            let oem_args: Vec<&str> = args[3..].iter().map(|s| s.as_str()).collect();
+            commands::oem::run(cmd, oem_args)
         }
 
         "help" | "--help" | "-h" => {
@@ -110,14 +110,14 @@ fn main() {
         }
 
         otro => {
-            eprintln!("\x1b[31mError:\x1b[0m comando desconocido '{otro}'");
+            eprintln!("Error: comando desconocido '{}'", otro);
             eprintln!("Ejecuta 'cosmic-fastboot help' para ver los comandos disponibles.");
             process::exit(1);
         }
     };
 
     if let Err(e) = resultado {
-        eprintln!("\x1b[31mError fatal:\x1b[0m {e}");
+        eprintln!("Error fatal: {e}");
         process::exit(1);
     }
 }
