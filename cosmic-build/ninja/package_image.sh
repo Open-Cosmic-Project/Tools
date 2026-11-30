@@ -15,8 +15,8 @@ set -euo pipefail
 
 STAGE="all"
 if [[ "${1:-}" =~ ^--stage= ]]; then
-    STAGE="${1#--stage=}"
-    shift
+  STAGE="${1#--stage=}"
+  shift
 fi
 
 PRODUCT="${1:-phone}"
@@ -34,114 +34,114 @@ PACKAGING_LOG="$LOGS_DIR/packaging.log"
 mkdir -p "$BIN_DIR" "$TEMP_DIR" "$LOGS_DIR"
 
 log() {
-    local msg="$1"
-    local ts
-    ts="$(date +"%Y-%m-%d %H:%M:%S")"
-    echo "[$ts] $msg" >> "$PACKAGING_LOG"
-    echo -e "\033[36m[EMPAQUETADOR]\033[0m $msg"
+  local msg="$1"
+  local ts
+  ts="$(date +"%Y-%m-%d %H:%M:%S")"
+  echo "[$ts] $msg" >>"$PACKAGING_LOG"
+  echo -e "\033[36m[EMPAQUETADOR]\033[0m $msg"
 }
 
 # -------------------------------------------------------------
 # Runtime de glibc para el initrd (cargador dinámico + librerías)
 # -------------------------------------------------------------
 case "$ARCH" in
-    arm64)
-        CROSS_PREFIX="aarch64-linux-gnu-"
-        GLIBC_LIBDIR="${GLIBC_LIBDIR:-/usr/aarch64-linux-gnu/lib}"
-        LOADER="ld-linux-aarch64.so.1"
-        ;;
-    riscv64)
-        CROSS_PREFIX="riscv64-linux-gnu-"
-        GLIBC_LIBDIR="${GLIBC_LIBDIR:-/usr/riscv64-linux-gnu/lib}"
-        LOADER="ld-linux-riscv64-lp64d.so.1"
-        ;;
-    *)
-        CROSS_PREFIX=""
-        GLIBC_LIBDIR=""
-        LOADER=""
-        ;;
+arm64)
+  CROSS_PREFIX="aarch64-linux-gnu-"
+  GLIBC_LIBDIR="${GLIBC_LIBDIR:-/usr/aarch64-linux-gnu/lib}"
+  LOADER="ld-linux-aarch64.so.1"
+  ;;
+riscv64)
+  CROSS_PREFIX="riscv64-linux-gnu-"
+  GLIBC_LIBDIR="${GLIBC_LIBDIR:-/usr/riscv64-linux-gnu/lib}"
+  LOADER="ld-linux-riscv64-lp64d.so.1"
+  ;;
+*)
+  CROSS_PREFIX=""
+  GLIBC_LIBDIR=""
+  LOADER=""
+  ;;
 esac
-RUNTIME_LIBS=("libc.so.6" "libm.so.6" "libgcc_s.so.1")
+RUNTIME_LIBS=("libc.so.6" "libm.so.6" "libgcc_s.so.1" "libstdc++.so.6")
 
 install_runtime_libs() {
-    local rootfs="$1" lib
-    if [ -z "$LOADER" ] || [ ! -d "$GLIBC_LIBDIR" ]; then
-        log "  ! [initrd] No hay glibc para $ARCH en '$GLIBC_LIBDIR'; los binarios dinámicos no arrancarán"
-        return 0
+  local rootfs="$1" lib
+  if [ -z "$LOADER" ] || [ ! -d "$GLIBC_LIBDIR" ]; then
+    log "  ! [initrd] No hay glibc para $ARCH en '$GLIBC_LIBDIR'; los binarios dinámicos no arrancarán"
+    return 0
+  fi
+  mkdir -p "$rootfs/usr/lib"
+  ln -sfn usr/lib "$rootfs/lib"
+  for lib in "$LOADER" "${RUNTIME_LIBS[@]}"; do
+    if [ -e "$GLIBC_LIBDIR/$lib" ]; then
+      cp -L "$GLIBC_LIBDIR/$lib" "$rootfs/usr/lib/$lib"
+      log "  + [initrd] usr/lib/$lib instalado"
+    else
+      log "  ! [initrd] Falta $GLIBC_LIBDIR/$lib"
     fi
-    mkdir -p "$rootfs/usr/lib"
-    ln -sfn usr/lib "$rootfs/lib"
-    for lib in "$LOADER" "${RUNTIME_LIBS[@]}"; do
-        if [ -e "$GLIBC_LIBDIR/$lib" ]; then
-            cp -L "$GLIBC_LIBDIR/$lib" "$rootfs/usr/lib/$lib"
-            log "  + [initrd] usr/lib/$lib instalado"
-        else
-            log "  ! [initrd] Falta $GLIBC_LIBDIR/$lib"
-        fi
-    done
+  done
 }
 
 # Avisa si algún binario del initrd pide una librería que no está en usr/lib
 check_needed_libs() {
-    local rootfs="$1" readelf="${CROSS_PREFIX}readelf" missing=0 f lib
-    if ! command -v "$readelf" >/dev/null 2>&1; then
-        log "  ! [initrd] $readelf no disponible; omito la verificación de dependencias"
-        return 0
-    fi
-    for f in "$rootfs"/usr/bin/*; do
-        { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
-        "$readelf" -h "$f" >/dev/null 2>&1 || continue   # no es ELF
-        while IFS= read -r lib; do
-            if [ ! -e "$rootfs/usr/lib/$lib" ]; then
-                log "  ! [initrd] $(basename "$f") necesita $lib y no está en usr/lib"
-                missing=1
-            fi
-        done < <("$readelf" -d "$f" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
-    done
-    if [ "$missing" -eq 0 ]; then
-        log "  ✓ [initrd] dependencias dinámicas satisfechas"
-    fi
+  local rootfs="$1" readelf="${CROSS_PREFIX}readelf" missing=0 f lib
+  if ! command -v "$readelf" >/dev/null 2>&1; then
+    log "  ! [initrd] $readelf no disponible; omito la verificación de dependencias"
     return 0
+  fi
+  for f in "$rootfs"/usr/bin/*; do
+    { [ -f "$f" ] && [ ! -L "$f" ]; } || continue
+    "$readelf" -h "$f" >/dev/null 2>&1 || continue # no es ELF
+    while IFS= read -r lib; do
+      if [ ! -e "$rootfs/usr/lib/$lib" ]; then
+        log "  ! [initrd] $(basename "$f") necesita $lib y no está en usr/lib"
+        missing=1
+      fi
+    done < <("$readelf" -d "$f" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
+  done
+  if [ "$missing" -eq 0 ]; then
+    log "  ✓ [initrd] dependencias dinámicas satisfechas"
+  fi
+  return 0
 }
 
 # -------------------------------------------------------------
 # ETAPA 1: Kernel + Base Initrd / Cmdline (CSH, Splash, CinitD)
 # -------------------------------------------------------------
 build_base_initrd() {
-    local target_img="$TEMP_DIR/initrd-base.img"
-    local rootfs_base="$TEMP_DIR/rootfs-base"
-    log "==> [ETAPA 1] Ensamblando imagen de arranque temprano (Kernel + CSH + Initrd)..."
+  local target_img="$TEMP_DIR/initrd-base.img"
+  local rootfs_base="$TEMP_DIR/rootfs-base"
+  log "==> [ETAPA 1] Ensamblando imagen de arranque temprano (Kernel + CSH + Initrd)..."
 
-    rm -rf "$rootfs_base"
-    mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,usr/bin,usr/lib,var/log}
+  rm -rf "$rootfs_base"
+  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,usr/bin,usr/lib,var/log}
 
-    # Binarios esenciales del kernel / initrd temprano
-    local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine")
-    for bin_name in "${base_bins[@]}"; do
-        if [ -f "$BIN_DIR/$bin_name" ]; then
-            cp "$BIN_DIR/$bin_name" "$rootfs_base/usr/bin/"
-            log "  + [initrd] usr/bin/$bin_name instalado"
-        else
-            log "  ! [initrd] Advertencia: binario $bin_name no encontrado aún en $BIN_DIR"
-        fi
-    done
-
-    # Runtime de glibc (cargador dinámico + librerías) y verificación
-    install_runtime_libs "$rootfs_base"
-    check_needed_libs "$rootfs_base"
-
-    # Enlaces de arranque e intérprete
-    if [ -f "$rootfs_base/usr/bin/cinitd" ]; then
-        ln -sf usr/bin/cinitd "$rootfs_base/init"
-        ln -sf ../usr/bin/cinitd "$rootfs_base/sbin/init"
+  # Binarios esenciales del kernel / initrd temprano
+  local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine")
+  for bin_name in "${base_bins[@]}"; do
+    if [ -f "$BIN_DIR/$bin_name" ]; then
+      cp "$BIN_DIR/$bin_name" "$rootfs_base/usr/bin/"
+      log "  + [initrd] usr/bin/$bin_name instalado"
+    else
+      log "  ! [initrd] Advertencia: binario $bin_name no encontrado aún en $BIN_DIR"
     fi
-    if [ -f "$rootfs_base/usr/bin/csh" ]; then
-        ln -sf ../usr/bin/csh "$rootfs_base/bin/sh"
-        ln -sf ../usr/bin/csh "$rootfs_base/bin/csh"
-    fi
+  done
 
-    # Configuración y release
-    cat <<EOF > "$rootfs_base/etc/cosmicos-release"
+  # Runtime de glibc (cargador dinámico + librerías) y verificación
+  install_runtime_libs "$rootfs_base"
+  check_needed_libs "$rootfs_base"
+
+  # Enlaces de arranque e intérprete
+  if [ -f "$rootfs_base/usr/bin/cinitd" ]; then
+    ln -sf usr/bin/cinitd "$rootfs_base/init"
+    ln -sf ../usr/bin/cinitd "$rootfs_base/sbin/init"
+  fi
+  if [ -f "$rootfs_base/usr/bin/csh" ]; then
+    ln -sf ../usr/bin/csh "$rootfs_base/bin/sh"
+    ln -sf ../usr/bin/csh "$rootfs_base/bin/csh"
+  fi
+
+  # Configuración y release
+  cat <<EOF >"$rootfs_base/etc/cosmicos-release"
 NAME="CosmicOS"
 PRODUCT="$PRODUCT"
 CHANNEL="$CHANNEL"
@@ -151,39 +151,39 @@ BUILD_TIMESTAMP="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
 BUILD_SYSTEM="cosmic-build (Ninja+Go)"
 EOF
 
-    cat <<EOF > "$rootfs_base/etc/cmdline.txt"
+  cat <<EOF >"$rootfs_base/etc/cmdline.txt"
 console=tty0 console=ttyAMA0 root=/dev/ram0 rw quiet splash init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL
 EOF
 
-    # Empaquetar initrd cpio comprimido
-    (cd "$rootfs_base" && find . | cpio -H newc -o 2>/dev/null | gzip -9 > "$target_img")
-    local size
-    size="$(du -h "$target_img" | cut -f1)"
-    log "✓ [ETAPA 1] Primera imagen generada: $target_img ($size)"
+  # Empaquetar initrd cpio comprimido
+  (cd "$rootfs_base" && find . | cpio -H newc -o 2>/dev/null | gzip -9 >"$target_img")
+  local size
+  size="$(du -h "$target_img" | cut -f1)"
+  log "✓ [ETAPA 1] Primera imagen generada: $target_img ($size)"
 }
 
 # -------------------------------------------------------------
 # ETAPA 2: Interfaz Gráfica / UI (PhanteonWM, CreationDE, Cboard)
 # -------------------------------------------------------------
 build_ui_image() {
-    local target_img="$TEMP_DIR/system-ui.img"
-    local rootfs_ui="$TEMP_DIR/rootfs-ui"
-    log "==> [ETAPA 2] Ensamblando imagen de interfaz gráfica (CreationDE + PhanteonWM)..."
+  local target_img="$TEMP_DIR/system-ui.img"
+  local rootfs_ui="$TEMP_DIR/rootfs-ui"
+  log "==> [ETAPA 2] Ensamblando imagen de interfaz gráfica (CreationDE + PhanteonWM)..."
 
-    rm -rf "$rootfs_ui"
-    mkdir -p "$rootfs_ui"/{etc/xdg,usr/bin,usr/lib,usr/share/wayland,usr/share/applications}
+  rm -rf "$rootfs_ui"
+  mkdir -p "$rootfs_ui"/{etc/xdg,usr/bin,usr/lib,usr/share/wayland,usr/share/applications}
 
-    local ui_bins=("phanteonwm" "creationde" "cboard" "sps" "cosmic-repo")
-    for bin_name in "${ui_bins[@]}"; do
-        if [ -f "$BIN_DIR/$bin_name" ]; then
-            cp "$BIN_DIR/$bin_name" "$rootfs_ui/usr/bin/"
-            log "  + [ui] usr/bin/$bin_name instalado"
-        else
-            log "  ! [ui] Advertencia: binario $bin_name no encontrado en $BIN_DIR"
-        fi
-    done
+  local ui_bins=("phanteonwm" "creationde" "cboard" "sps" "cosmic-repo")
+  for bin_name in "${ui_bins[@]}"; do
+    if [ -f "$BIN_DIR/$bin_name" ]; then
+      cp "$BIN_DIR/$bin_name" "$rootfs_ui/usr/bin/"
+      log "  + [ui] usr/bin/$bin_name instalado"
+    else
+      log "  ! [ui] Advertencia: binario $bin_name no encontrado en $BIN_DIR"
+    fi
+  done
 
-    cat <<EOF > "$rootfs_ui/etc/cosmic-ui.conf"
+  cat <<EOF >"$rootfs_ui/etc/cosmic-ui.conf"
 [Desktop]
 Compositor=phanteonwm
 Shell=creationde
@@ -193,10 +193,10 @@ Product=$PRODUCT
 Channel=$CHANNEL
 EOF
 
-    (cd "$rootfs_ui" && find . | cpio -H newc -o 2>/dev/null | gzip -9 > "$target_img")
-    local size
-    size="$(du -h "$target_img" | cut -f1)"
-    log "✓ [ETAPA 2] Segunda imagen generada: $target_img ($size)"
+  (cd "$rootfs_ui" && find . | cpio -H newc -o 2>/dev/null | gzip -9 >"$target_img")
+  local size
+  size="$(du -h "$target_img" | cut -f1)"
+  log "✓ [ETAPA 2] Segunda imagen generada: $target_img ($size)"
 }
 
 # -------------------------------------------------------------
@@ -206,146 +206,158 @@ EOF
 # Piezas de la ETAPA 3: UKI real (objcopy cruzado, sin Python) y disco GPT
 # -------------------------------------------------------------
 case "$ARCH" in
-    arm64)   UKI_STUB_NAME="linuxaa64.efi.stub";    EFI_BOOT_NAME="BOOTAA64.EFI" ;;
-    riscv64) UKI_STUB_NAME="linuxriscv64.efi.stub"; EFI_BOOT_NAME="BOOTRISCV64.EFI" ;;
-    *)       UKI_STUB_NAME="linuxx64.efi.stub";     EFI_BOOT_NAME="BOOTX64.EFI" ;;
+arm64)
+  UKI_STUB_NAME="linuxaa64.efi.stub"
+  EFI_BOOT_NAME="BOOTAA64.EFI"
+  ;;
+riscv64)
+  UKI_STUB_NAME="linuxriscv64.efi.stub"
+  EFI_BOOT_NAME="BOOTRISCV64.EFI"
+  ;;
+*)
+  UKI_STUB_NAME="linuxx64.efi.stub"
+  EFI_BOOT_NAME="BOOTX64.EFI"
+  ;;
 esac
 UKI_STUB="${UKI_STUB:-$ROOT_DIR/toolchain/uki/$UKI_STUB_NAME}"
 
 # Línea de comandos del kernel: en eventhorizon se deja el log completo
 if [ "$CHANNEL" = "eventhorizon" ]; then
-    KERNEL_CMDLINE_EXTRA="earlycon=pl011,0x9000000 efi=debug loglevel=7"
+  KERNEL_CMDLINE_EXTRA="earlycon=pl011,0x9000000 efi=debug loglevel=7"
 else
-    KERNEL_CMDLINE_EXTRA="quiet splash"
+  KERNEL_CMDLINE_EXTRA="quiet splash"
 fi
 
-die() { log "✗ $1"; exit 1; }
+die() {
+  log "✗ $1"
+  exit 1
+}
 
-align_up() { echo $(( ($1 + $2 - 1) / $2 * $2 )); }
+align_up() { echo $((($1 + $2 - 1) / $2 * $2)); }
 
 # VMA final (VMA + tamaño) de la última sección de un PE; las nuevas secciones van después
 pe_image_end() {
-    local objdump="${CROSS_PREFIX}objdump" idx name size vma rest end max=0
-    while read -r idx name size vma rest; do
-        [[ "$idx" =~ ^[0-9]+$ ]] || continue
-        end=$(( 0x$vma + 0x$size ))
-        if (( end > max )); then max=$end; fi
-    done < <("$objdump" -h "$1")
-    echo "$max"
+  local objdump="${CROSS_PREFIX}objdump" idx name size vma rest end max=0
+  while read -r idx name size vma rest; do
+    [[ "$idx" =~ ^[0-9]+$ ]] || continue
+    end=$((0x$vma + 0x$size))
+    if ((end > max)); then max=$end; fi
+  done < <("$objdump" -h "$1")
+  echo "$max"
 }
 
 # build_uki_efi <kernel Image sin comprimir> <initrd> <cmdline> <os-release> <salida.efi>
 build_uki_efi() {
-    local kernel="$1" initrd="$2" cmdline="$3" osrel="$4" out="$5"
-    local objcopy="${CROSS_PREFIX}objcopy" objdump="${CROSS_PREFIX}objdump"
-    local align=$(( 0x10000 ))
+  local kernel="$1" initrd="$2" cmdline="$3" osrel="$4" out="$5"
+  local objcopy="${CROSS_PREFIX}objcopy" objdump="${CROSS_PREFIX}objdump"
+  local align=$((0x10000))
 
-    if [ ! -f "$UKI_STUB" ]; then
-        log "  ✗ Falta el stub EFI: $UKI_STUB"
-        log "    Cópialo allí desde el paquete systemd de Arch Linux ARM (usr/lib/systemd/boot/efi/$UKI_STUB_NAME)"
-        log "    o define UKI_STUB=/ruta/al/stub"
-        exit 1
-    fi
-    command -v "$objcopy" >/dev/null 2>&1 || die "No se encontró $objcopy (binutils cruzado)"
-    "$objdump" -i 2>/dev/null | grep -qi 'pei-' || die "$objdump no soporta PE (pei-*)"
+  if [ ! -f "$UKI_STUB" ]; then
+    log "  ✗ Falta el stub EFI: $UKI_STUB"
+    log "    Cópialo allí desde el paquete systemd de Arch Linux ARM (usr/lib/systemd/boot/efi/$UKI_STUB_NAME)"
+    log "    o define UKI_STUB=/ruta/al/stub"
+    exit 1
+  fi
+  command -v "$objcopy" >/dev/null 2>&1 || die "No se encontró $objcopy (binutils cruzado)"
+  "$objdump" -i 2>/dev/null | grep -qi 'pei-' || die "$objdump no soporta PE (pei-*)"
 
-    local v_osrel v_cmdline v_linux v_initrd
-    v_osrel=$(align_up "$(pe_image_end "$UKI_STUB")" "$align")
-    v_cmdline=$(align_up $(( v_osrel + $(stat -c %s "$osrel") )) "$align")
-    v_linux=$(align_up $(( v_cmdline + $(stat -c %s "$cmdline") )) "$align")
-    v_initrd=$(align_up $(( v_linux + $(stat -c %s "$kernel") )) "$align")
+  local v_osrel v_cmdline v_linux v_initrd
+  v_osrel=$(align_up "$(pe_image_end "$UKI_STUB")" "$align")
+  v_cmdline=$(align_up $((v_osrel + $(stat -c %s "$osrel"))) "$align")
+  v_linux=$(align_up $((v_cmdline + $(stat -c %s "$cmdline"))) "$align")
+  v_initrd=$(align_up $((v_linux + $(stat -c %s "$kernel"))) "$align")
 
-    "$objcopy" \
-        --add-section .osrel="$osrel"     --change-section-vma .osrel="$(printf '0x%x' "$v_osrel")" \
-        --add-section .cmdline="$cmdline" --change-section-vma .cmdline="$(printf '0x%x' "$v_cmdline")" \
-        --add-section .linux="$kernel"    --change-section-vma .linux="$(printf '0x%x' "$v_linux")" \
-        --add-section .initrd="$initrd"   --change-section-vma .initrd="$(printf '0x%x' "$v_initrd")" \
-        "$UKI_STUB" "$out"
+  "$objcopy" \
+    --add-section .osrel="$osrel" --change-section-vma .osrel="$(printf '0x%x' "$v_osrel")" \
+    --add-section .cmdline="$cmdline" --change-section-vma .cmdline="$(printf '0x%x' "$v_cmdline")" \
+    --add-section .linux="$kernel" --change-section-vma .linux="$(printf '0x%x' "$v_linux")" \
+    --add-section .initrd="$initrd" --change-section-vma .initrd="$(printf '0x%x' "$v_initrd")" \
+    "$UKI_STUB" "$out"
 
-    local n
-    n=$("$objdump" -h "$out" | grep -cE '[[:space:]]\.(osrel|cmdline|linux|initrd)[[:space:]]' || true)
-    [ "$n" -eq 4 ] || die "La UKI generada no tiene las 4 secciones esperadas (tiene $n)"
+  local n
+  n=$("$objdump" -h "$out" | grep -cE '[[:space:]]\.(osrel|cmdline|linux|initrd)[[:space:]]' || true)
+  [ "$n" -eq 4 ] || die "La UKI generada no tiene las 4 secciones esperadas (tiene $n)"
 }
 
 # build_gpt_disk <uki.efi> <árbol system> <manifest.json> <salida.img>
 build_gpt_disk() {
-    local uki="$1" system_tree="$2" manifest="$3" out="$4"
-    local mib=1048576 sect=512
-    local erofs="$TEMP_DIR/system.erofs" esp="$TEMP_DIR/esp.img" disk="$TEMP_DIR/disk.img.tmp"
+  local uki="$1" system_tree="$2" manifest="$3" out="$4"
+  local mib=1048576 sect=512
+  local erofs="$TEMP_DIR/system.erofs" esp="$TEMP_DIR/esp.img" disk="$TEMP_DIR/disk.img.tmp"
 
-    for t in mkfs.erofs mkfs.vfat mcopy mmd sfdisk truncate; do
-        command -v "$t" >/dev/null 2>&1 || die "Falta la herramienta '$t' (mkfs.erofs=erofs-utils, mkfs.vfat=dosfstools, mcopy/mmd=mtools, sfdisk=util-linux)"
-    done
+  for t in mkfs.erofs mkfs.vfat mcopy mmd sfdisk truncate; do
+    command -v "$t" >/dev/null 2>&1 || die "Falta la herramienta '$t' (mkfs.erofs=erofs-utils, mkfs.vfat=dosfstools, mcopy/mmd=mtools, sfdisk=util-linux)"
+  done
 
-    # Partición system (EROFS), con compresión si la herramienta la soporta
-    rm -f "$erofs"
-    mkfs.erofs -zlz4hc "$erofs" "$system_tree" >/dev/null 2>&1 || mkfs.erofs "$erofs" "$system_tree" >/dev/null
+  # Partición system (EROFS), con compresión si la herramienta la soporta
+  rm -f "$erofs"
+  mkfs.erofs -zlz4hc "$erofs" "$system_tree" >/dev/null 2>&1 || mkfs.erofs "$erofs" "$system_tree" >/dev/null
 
-    # Partición ESP (FAT32) con la UKI como arranque por defecto (ruta de medio extraíble)
-    local esp_mb
-    esp_mb=$(( ( $(stat -c %s "$uki") * 12 / 10 + mib - 1 ) / mib + 16 ))
-    if [ "$esp_mb" -lt 64 ]; then esp_mb=64; fi
-    rm -f "$esp"
-    truncate -s "${esp_mb}M" "$esp"
-    mkfs.vfat -F 32 -n COSMICESP "$esp" >/dev/null
-    mmd -i "$esp" ::/EFI ::/EFI/BOOT ::/cosmicos
-    mcopy -i "$esp" "$uki" "::/EFI/BOOT/$EFI_BOOT_NAME"
-    mcopy -i "$esp" "$manifest" ::/cosmicos/manifest.json
+  # Partición ESP (FAT32) con la UKI como arranque por defecto (ruta de medio extraíble)
+  local esp_mb
+  esp_mb=$((($(stat -c %s "$uki") * 12 / 10 + mib - 1) / mib + 16))
+  if [ "$esp_mb" -lt 64 ]; then esp_mb=64; fi
+  rm -f "$esp"
+  truncate -s "${esp_mb}M" "$esp"
+  mkfs.vfat -F 32 -n COSMICESP "$esp" >/dev/null
+  mmd -i "$esp" ::/EFI ::/EFI/BOOT ::/cosmicos
+  mcopy -i "$esp" "$uki" "::/EFI/BOOT/$EFI_BOOT_NAME"
+  mcopy -i "$esp" "$manifest" ::/cosmicos/manifest.json
 
-    # Disco GPT: [1 MiB libre][ESP][system][1 MiB para la GPT de respaldo]
-    local esp_start=2048
-    local esp_sectors=$(( esp_mb * mib / sect ))
-    local sys_start=$(( esp_start + esp_sectors ))
-    local sys_sectors=$(( ( ( $(stat -c %s "$erofs") + mib - 1 ) / mib ) * mib / sect ))
-    local total_sectors=$(( sys_start + sys_sectors + mib / sect ))
+  # Disco GPT: [1 MiB libre][ESP][system][1 MiB para la GPT de respaldo]
+  local esp_start=2048
+  local esp_sectors=$((esp_mb * mib / sect))
+  local sys_start=$((esp_start + esp_sectors))
+  local sys_sectors=$(((($(stat -c %s "$erofs") + mib - 1) / mib) * mib / sect))
+  local total_sectors=$((sys_start + sys_sectors + mib / sect))
 
-    rm -f "$disk"
-    truncate -s $(( total_sectors * sect )) "$disk"
-    sfdisk --quiet "$disk" <<EOF
+  rm -f "$disk"
+  truncate -s $((total_sectors * sect)) "$disk"
+  sfdisk --quiet "$disk" <<EOF
 label: gpt
 unit: sectors
 
 start=$esp_start, size=$esp_sectors, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B, name="esp"
 start=$sys_start, size=$sys_sectors, type=B921B045-1DF0-41C3-AF44-4C6F280D3FAE, name="system"
 EOF
-    dd if="$esp"   of="$disk" bs=$sect seek=$esp_start conv=notrunc status=none
-    dd if="$erofs" of="$disk" bs=$sect seek=$sys_start conv=notrunc status=none
-    mv -f "$disk" "$out"
+  dd if="$esp" of="$disk" bs=$sect seek=$esp_start conv=notrunc status=none
+  dd if="$erofs" of="$disk" bs=$sect seek=$sys_start conv=notrunc status=none
+  mv -f "$disk" "$out"
 }
 
 build_final_uki() {
-    local base_img="$TEMP_DIR/initrd-base.img"
-    local ui_img="$TEMP_DIR/system-ui.img"
-    local kernel_gz="$BIN_DIR/Image.gz"
-    local uki_efi="$BIN_DIR/cosmicos-${PRODUCT}-${ARCH}.efi"
-    local disk_img="$OUTPUT_FILE"
-    local legacy_bundle="${OUTPUT_FILE%.img}-bundle.tar.gz"
+  local base_img="$TEMP_DIR/initrd-base.img"
+  local ui_img="$TEMP_DIR/system-ui.img"
+  local kernel_gz="$BIN_DIR/Image.gz"
+  local uki_efi="$BIN_DIR/cosmicos-${PRODUCT}-${ARCH}.efi"
+  local disk_img="$OUTPUT_FILE"
+  local legacy_bundle="${OUTPUT_FILE%.img}-bundle.tar.gz"
 
-    log "==> [ETAPA 3] Fusionando imágenes generadas en la UKI (Unified Kernel Image)..."
+  log "==> [ETAPA 3] Fusionando imágenes generadas en la UKI (Unified Kernel Image)..."
 
-    # 1. Asegurar dependencias de etapas previas
-    if [ ! -f "$base_img" ]; then
-        build_base_initrd
-    fi
-    if [ ! -f "$ui_img" ]; then
-        build_ui_image
-    fi
-    [ -f "$kernel_gz" ] || die "Kernel $kernel_gz aún no compilado; no se puede generar la UKI"
+  # 1. Asegurar dependencias de etapas previas
+  if [ ! -f "$base_img" ]; then
+    build_base_initrd
+  fi
+  if [ ! -f "$ui_img" ]; then
+    build_ui_image
+  fi
+  [ -f "$kernel_gz" ] || die "Kernel $kernel_gz aún no compilado; no se puede generar la UKI"
 
-    # 2. Concatenación de cpio para el initrd combinado
-    local combined_initrd="$TEMP_DIR/combined-initrd.img"
-    cat "$base_img" "$ui_img" > "$combined_initrd"
-    log "  + Initrds fusionados: $combined_initrd ($(du -h "$combined_initrd" | cut -f1))"
+  # 2. Concatenación de cpio para el initrd combinado
+  local combined_initrd="$TEMP_DIR/combined-initrd.img"
+  cat "$base_img" "$ui_img" >"$combined_initrd"
+  log "  + Initrds fusionados: $combined_initrd ($(du -h "$combined_initrd" | cut -f1))"
 
-    # 3. UKI real: el stub EFI + .osrel/.cmdline/.linux/.initrd (el kernel va SIN comprimir)
-    local kernel_raw="$TEMP_DIR/Image"
-    gzip -dc "$kernel_gz" > "$kernel_raw"
+  # 3. UKI real: el stub EFI + .osrel/.cmdline/.linux/.initrd (el kernel va SIN comprimir)
+  local kernel_raw="$TEMP_DIR/Image"
+  gzip -dc "$kernel_gz" >"$kernel_raw"
 
-    local cmdline_file="$TEMP_DIR/cmdline.txt"
-    echo -n "console=tty0 console=ttyAMA0 root=/dev/ram0 rw $KERNEL_CMDLINE_EXTRA init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL" > "$cmdline_file"
+  local cmdline_file="$TEMP_DIR/cmdline.txt"
+  echo -n "console=tty0 console=ttyAMA0 root=/dev/ram0 rw $KERNEL_CMDLINE_EXTRA init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL" >"$cmdline_file"
 
-    local osrel_file="$TEMP_DIR/os-release"
-    cat <<EOF > "$osrel_file"
+  local osrel_file="$TEMP_DIR/os-release"
+  cat <<EOF >"$osrel_file"
 NAME="CosmicOS"
 ID=cosmicos
 VERSION_ID="0.2.8"
@@ -353,22 +365,22 @@ PRETTY_NAME="CosmicOS ($PRODUCT-$CHANNEL)"
 ARCH="$ARCH"
 EOF
 
-    build_uki_efi "$kernel_raw" "$combined_initrd" "$cmdline_file" "$osrel_file" "$uki_efi"
-    log "  + Unified Kernel Image creada: $uki_efi ($(du -h "$uki_efi" | cut -f1))"
+  build_uki_efi "$kernel_raw" "$combined_initrd" "$cmdline_file" "$osrel_file" "$uki_efi"
+  log "  + Unified Kernel Image creada: $uki_efi ($(du -h "$uki_efi" | cut -f1))"
 
-    # 4. Árbol de la partición system: base + UI
-    local system_tree="$TEMP_DIR/rootfs-system" d
-    rm -rf "$system_tree"
-    mkdir -p "$system_tree"
-    for d in "$TEMP_DIR/rootfs-base" "$TEMP_DIR/rootfs-ui"; do
-        if [ -d "$d" ]; then
-            cp -a "$d/." "$system_tree/"
-        fi
-    done
+  # 4. Árbol de la partición system: base + UI
+  local system_tree="$TEMP_DIR/rootfs-system" d
+  rm -rf "$system_tree"
+  mkdir -p "$system_tree"
+  for d in "$TEMP_DIR/rootfs-base" "$TEMP_DIR/rootfs-ui"; do
+    if [ -d "$d" ]; then
+      cp -a "$d/." "$system_tree/"
+    fi
+  done
 
-    # 5. Manifiesto
-    local manifest="$TEMP_DIR/manifest.json"
-    cat <<EOF > "$manifest"
+  # 5. Manifiesto
+  local manifest="$TEMP_DIR/manifest.json"
+  cat <<EOF >"$manifest"
 {
   "name": "CosmicOS",
   "product": "$PRODUCT",
@@ -383,38 +395,38 @@ EOF
 }
 EOF
 
-    # 6. Imagen de disco única GPT (ESP + system), arrancable por UEFI
-    log "Generando imagen de disco única (GPT: ESP + system)..."
-    build_gpt_disk "$uki_efi" "$system_tree" "$manifest" "$disk_img"
+  # 6. Imagen de disco única GPT (ESP + system), arrancable por UEFI
+  log "Generando imagen de disco única (GPT: ESP + system)..."
+  build_gpt_disk "$uki_efi" "$system_tree" "$manifest" "$disk_img"
 
-    # 7. Paquete anterior (tar.gz) para las herramientas de flasheo que aún lo lean
-    local bundle_dir="$TEMP_DIR/bundle"
-    rm -rf "$bundle_dir"
-    mkdir -p "$bundle_dir"/{boot,system/bin}
-    cp "$combined_initrd" "$bundle_dir/boot/initrd.img"
-    cp "$kernel_gz" "$bundle_dir/boot/Image.gz"
-    cp "$uki_efi" "$bundle_dir/boot/cosmicos.efi"
-    cp "$BIN_DIR"/* "$bundle_dir/system/bin/" 2>/dev/null || true
-    rm -f "$bundle_dir/system/bin/"*.img "$bundle_dir/system/bin/"*.efi "$bundle_dir/system/bin/"*.tar.gz 2>/dev/null || true
-    cp "$manifest" "$bundle_dir/manifest.json"
-    (cd "$bundle_dir" && tar -czf "$legacy_bundle" .)
+  # 7. Paquete anterior (tar.gz) para las herramientas de flasheo que aún lo lean
+  local bundle_dir="$TEMP_DIR/bundle"
+  rm -rf "$bundle_dir"
+  mkdir -p "$bundle_dir"/{boot,system/bin}
+  cp "$combined_initrd" "$bundle_dir/boot/initrd.img"
+  cp "$kernel_gz" "$bundle_dir/boot/Image.gz"
+  cp "$uki_efi" "$bundle_dir/boot/cosmicos.efi"
+  cp "$BIN_DIR"/* "$bundle_dir/system/bin/" 2>/dev/null || true
+  rm -f "$bundle_dir/system/bin/"*.img "$bundle_dir/system/bin/"*.efi "$bundle_dir/system/bin/"*.tar.gz 2>/dev/null || true
+  cp "$manifest" "$bundle_dir/manifest.json"
+  (cd "$bundle_dir" && tar -czf "$legacy_bundle" .)
 
-    log "✓ [ETAPA 3] Fusión completada con éxito: $disk_img ($(du -h "$disk_img" | cut -f1)); paquete anterior: $legacy_bundle"
+  log "✓ [ETAPA 3] Fusión completada con éxito: $disk_img ($(du -h "$disk_img" | cut -f1)); paquete anterior: $legacy_bundle"
 }
 
 case "$STAGE" in
-    base-initrd)
-        build_base_initrd
-        ;;
-    ui-image)
-        build_ui_image
-        ;;
-    uki)
-        build_final_uki
-        ;;
-    all|*)
-        build_base_initrd
-        build_ui_image
-        build_final_uki
-        ;;
+base-initrd)
+  build_base_initrd
+  ;;
+ui-image)
+  build_ui_image
+  ;;
+uki)
+  build_final_uki
+  ;;
+all | *)
+  build_base_initrd
+  build_ui_image
+  build_final_uki
+  ;;
 esac
