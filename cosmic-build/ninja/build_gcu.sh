@@ -35,25 +35,68 @@ CROSS_PREFIX="${HOST_TRIPLET:+$HOST_TRIPLET-}"
 
 # --- Comprobaciones previas ---------------------------------------------------------------------
 [ -d "$SRC_DIR" ] || die "No existe $SRC_DIR (¿falta 'repo sync' del grupo con core/gcu-fc?)"
+# --- Fuentes: si el árbol no trae 'configure' (checkout de git), se genera en una copia ------------
+# bootstrap necesita gnulib: se usa un checkout local fijado con GNULIB_SRCDIR (sin red implícita).
+#   git clone https://git.savannah.gnu.org/git/gnulib.git ~/Dev/gnulib   y   export GNULIB_SRCDIR=~/Dev/gnulib
+CONF_SRC="$SRC_DIR"
 if [ ! -x "$SRC_DIR/configure" ]; then
-    die "$SRC_DIR/configure no existe. El repo contiene fuentes de git (sin 'configure'):
-   usa un tarball de release (coreutils-X.Y.tar.xz) o ejecuta './bootstrap' una vez
-   (requiere autoconf, automake, gettext, gperf, texinfo, rsync y acceso a gnulib)."
+    PREP_DIR="$WORK_DIR/src"
+    MARK="$PREP_DIR/.cosmic-prepared"
+    need_prep=0
+    if [ ! -f "$MARK" ] || [ ! -x "$PREP_DIR/configure" ]; then
+        need_prep=1
+    elif [ -n "$(find "$SRC_DIR" -path "$SRC_DIR/.git" -prune -o -type f -newer "$MARK" -print -quit)" ]; then
+        need_prep=1
+    fi
+    if [ "$need_prep" -eq 1 ]; then
+        for t in autoconf automake autopoint gperf makeinfo rsync perl; do
+            command -v "$t" >/dev/null || die "Falta '$t' para ejecutar bootstrap (ejecuta toolchain/prebuilds.sh)"
+        done
+        [ -n "${GNULIB_SRCDIR:-}" ] || die "Define GNULIB_SRCDIR con un checkout de gnulib:
+   git clone https://git.savannah.gnu.org/git/gnulib.git ~/Dev/gnulib && export GNULIB_SRCDIR=~/Dev/gnulib"
+        [ -x "$GNULIB_SRCDIR/gnulib-tool" ] || die "GNULIB_SRCDIR=$GNULIB_SRCDIR no contiene gnulib-tool"
+        if [ -f "$SRC_DIR/GNULIB_COMMIT" ]; then
+            want="$(tr -d '[:space:]' < "$SRC_DIR/GNULIB_COMMIT")"
+            have="$(git -C "$GNULIB_SRCDIR" rev-parse HEAD 2>/dev/null || true)"
+            [ "$want" = "$have" ] || die "gnulib en $GNULIB_SRCDIR está en '${have:-?}', y gcu-fc espera $want
+   git -C $GNULIB_SRCDIR checkout $want"
+        fi
+        log "Copiando fuentes y ejecutando ./bootstrap (solo cuando cambian) ..."
+        rm -rf "$PREP_DIR"; mkdir -p "$PREP_DIR"
+        rsync -a --exclude='.git' "$SRC_DIR/" "$PREP_DIR/"
+        if [ ! -f "$PREP_DIR/.tarball-version" ]; then
+            ver="$(sed -n 's/^\* Noteworthy changes in release \([0-9][0-9.]*\).*/\1/p' "$PREP_DIR/NEWS" | head -n1)"
+            echo "${GCU_VERSION:-${ver:-9.12}}" > "$PREP_DIR/.tarball-version"
+        fi
+        ( cd "$PREP_DIR" && ./bootstrap --skip-po --copy --no-git --gnulib-srcdir="$GNULIB_SRCDIR" )
+        [ -x "$PREP_DIR/configure" ] || die "bootstrap terminó sin generar configure"
+        touch "$MARK"
+    else
+        log "Reutilizando árbol preparado en $PREP_DIR"
+    fi
+    CONF_SRC="$PREP_DIR"
 fi
-if [ -f "$SRC_DIR/config.status" ]; then
-    die "$SRC_DIR ya fue configurado dentro del árbol. Ejecuta 'make distclean' allí:
-   configure no admite compilar fuera del árbol si el árbol de fuentes está configurado."
+if [ -f "$CONF_SRC/config.status" ]; then
+    die "$CONF_SRC ya fue configurado dentro del árbol. Ejecuta 'make distclean' allí."
 fi
 command -v "${CROSS_PREFIX}gcc" >/dev/null || die "Falta ${CROSS_PREFIX}gcc (ejecuta toolchain/prebuilds.sh)"
 
 # --- CFLAGS/LDFLAGS: se leen de build.mk solo si existe, con coincidencia exacta -------------------
-mk_var() {
+mk_var() {   # build.mk tiene sintaxis de shell (VAR="...", con $OTRA_VAR): se evalúa en un subshell
     local f="$SRC_DIR/build.mk"
     [ -f "$f" ] || return 0
-    sed -n "s/^$1[[:space:]]*[:+]\{0,1\}=[[:space:]]*//p" "$f" | head -n1 | tr -d '"'
+    ( set +eu; . "$f" >/dev/null 2>&1; eval "printf '%s' \"\${$1:-}\"" )
 }
 CFLAGS_EXTRA="$(mk_var CFLAGS)"
 LDFLAGS_EXTRA="$(mk_var LDFLAGS)"
+case "$CFLAGS_EXTRA$LDFLAGS_EXTRA" in
+    *\$*) die "build.mk deja variables sin resolver: CFLAGS=[$CFLAGS_EXTRA] LDFLAGS=[$LDFLAGS_EXTRA]" ;;
+esac
+# -pie en LDFLAGS global rompe las bibliotecas compartidas de coreutils (libstdbuf.so): el gcc cruzado
+# ya genera ejecutables PIE por defecto, así que se descarta aquí.
+LDFLAGS_EXTRA="$(printf '%s' "$LDFLAGS_EXTRA" | sed -E 's/(^|[[:space:]])-(no-)?pie([[:space:]]|$)/ /g; s/^[[:space:]]+//; s/[[:space:]]+$//')"
+log "CFLAGS de build.mk: ${CFLAGS_EXTRA:-(ninguno)}"
+log "LDFLAGS de build.mk: ${LDFLAGS_EXTRA:-(ninguno)}"
 
 CC_BIN="${CROSS_PREFIX}gcc"
 if command -v ccache >/dev/null 2>&1; then CC_BIN="ccache $CC_BIN"; fi
@@ -61,7 +104,7 @@ if command -v ccache >/dev/null 2>&1; then CC_BIN="ccache $CC_BIN"; fi
 mkdir -p "$BUILD_DIR" "$STAGE_DIR"
 
 # --- Configuración (solo la primera vez o si cambian los argumentos) -----------------------------
-BUILD_TRIPLET="$("$SRC_DIR/build-aux/config.guess")"
+BUILD_TRIPLET="$("$CONF_SRC/build-aux/config.guess")"
 CONF_ARGS=(
     --prefix=/usr
     ${HOST_TRIPLET:+--host="$HOST_TRIPLET"}
@@ -80,7 +123,7 @@ CONF_KEY="$(printf '%s\n' "${CONF_ARGS[@]}" "CC=$CC_BIN" "CFLAGS=$CFLAGS_EXTRA" 
 if [ ! -f "$BUILD_DIR/config.status" ] || [ "$(cat "$BUILD_DIR/.conf-key" 2>/dev/null)" != "$CONF_KEY" ]; then
     log "Configurando coreutils para $ARCH ($HOST_TRIPLET) ..."
     ( cd "$BUILD_DIR" && \
-      "$SRC_DIR/configure" "${CONF_ARGS[@]}" \
+      "$CONF_SRC/configure" "${CONF_ARGS[@]}" \
           CC="$CC_BIN" \
           CFLAGS="-O2 $CFLAGS_EXTRA" \
           LDFLAGS="$LDFLAGS_EXTRA" )
