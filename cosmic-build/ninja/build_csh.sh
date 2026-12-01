@@ -75,7 +75,14 @@ if [ "$NEEDS_CONFIGURE" -eq 1 ]; then
         export HOST_TRIPLE="$HOST_TRIPLE"
     fi
 #
-    ./configure --prefix=/usr --disable-dynamic --disable-gdbm --disable-pcre --enable-cap=no --with-tcsetpgrp --enable-multibyte --enable-unicode9 --enable-function-subdirs --enable-zsh-secure-free --with-term-lib="ncursesw tinfow" 2>&1 | while IFS= read -r line; do
+    if [ ! -x ./configure ]; then
+        for t in autoconf autoheader; do
+            command -v "$t" >/dev/null || { echo "[CSH] Falta $t (ejecuta toolchain/prebuilds.sh --install)" >&2; exit 1; }
+        done
+        echo "[CSH] Generando configure (autoconf + autoheader)..."
+        { autoconf && autoheader && echo > stamp-h.in; } || { echo "[CSH] Error: autoconf/autoheader falló" >&2; exit 1; }
+    fi
+    ./configure --prefix=/usr --disable-dynamic --disable-gdbm --disable-pcre --enable-cap=no --with-tcsetpgrp --enable-multibyte --enable-unicode9 --enable-function-subdirs --enable-csh-secure-free --with-term-lib="ncursesw tinfow" 2>&1 | while IFS= read -r line; do
         echo "[CSH/configure] $line"
     done
 #
