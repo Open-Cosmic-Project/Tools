@@ -114,6 +114,11 @@ build_base_initrd() {
 
   rm -rf "$rootfs_base"
   mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,usr/bin,usr/lib,var/log}
+  # identidad mínima: nombres de usuario/grupo para glibc y hostname
+  mkdir -p "$rootfs_base/root" "$rootfs_base/etc"
+  printf 'root:x:0:0:root:/root:/usr/bin/csh\n' > "$rootfs_base/etc/passwd"
+  printf 'root:x:0:\n' > "$rootfs_base/etc/group"
+  printf 'cosmicos\n' > "$rootfs_base/etc/hostname"
 
   # Binarios esenciales del kernel / initrd temprano
   local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine")
@@ -127,6 +132,14 @@ build_base_initrd() {
   done
 
   # Runtime de glibc (cargador dinámico + librerías) y verificación
+  # coreutils (un binario + enlaces simbólicos), generado por build_gcu.sh
+  local gcu_root="$TEMP_DIR/gcu/root"
+  if [ -d "$gcu_root/usr/bin" ]; then
+    cp -a "$gcu_root/usr/bin/." "$rootfs_base/usr/bin/"
+    log "  + [initrd] coreutils ($(find "$gcu_root/usr/bin" -type l | wc -l) enlaces)"
+  else
+    log "  ! [initrd] sin coreutils: no existe $gcu_root (compila 'gcu' primero)"
+  fi
   install_runtime_libs "$rootfs_base"
   check_needed_libs "$rootfs_base"
 
@@ -223,7 +236,7 @@ UKI_STUB="${UKI_STUB:-$ROOT_DIR/toolchain/uki/$UKI_STUB_NAME}"
 
 # Línea de comandos del kernel: en eventhorizon se deja el log completo
 if [ "$CHANNEL" = "eventhorizon" ]; then
-  KERNEL_CMDLINE_EXTRA="earlycon=pl011,0x9000000 efi=debug loglevel=7"
+  KERNEL_CMDLINE_EXTRA="loglevel=7"
 else
   KERNEL_CMDLINE_EXTRA="quiet splash"
 fi

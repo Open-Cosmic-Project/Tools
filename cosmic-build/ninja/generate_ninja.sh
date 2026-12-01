@@ -127,7 +127,7 @@ build $TEMP_DIR/gcu/stamp: gcu_build | $ROOT_DIR/tools/cosmic-build/ninja/build_
 build $BIN_DIR/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp
 
 # --- Empaquetado Etapa 1: Initrd Base ---
-build $TEMP_DIR/initrd-base.img: package_base_initrd \
+build $TEMP_DIR/initrd-base.img: package_base_initrd $TEMP_DIR/gcu/stamp \
   $BIN_DIR/Image.gz \
   $BIN_DIR/cinitd \
   $BIN_DIR/kernel-root \

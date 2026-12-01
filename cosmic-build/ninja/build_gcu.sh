@@ -52,8 +52,9 @@ if [ ! -x "$SRC_DIR/configure" ]; then
         for t in autoconf automake autopoint gperf makeinfo rsync perl; do
             command -v "$t" >/dev/null || die "Falta '$t' para ejecutar bootstrap (ejecuta toolchain/prebuilds.sh)"
         done
-        [ -n "${GNULIB_SRCDIR:-}" ] || die "Define GNULIB_SRCDIR con un checkout de gnulib:
-   git clone https://git.savannah.gnu.org/git/gnulib.git ~/Dev/gnulib && export GNULIB_SRCDIR=~/Dev/gnulib"
+        GNULIB_SRCDIR="${GNULIB_SRCDIR:-$ROOT_DIR/out/cache/gnulib}"
+        [ -x "$GNULIB_SRCDIR/gnulib-tool" ] || die "No hay gnulib en $GNULIB_SRCDIR. Ejecuta:
+   toolchain/prebuilds.sh --fetch-gnulib      (o define GNULIB_SRCDIR con tu propio checkout)"
         [ -x "$GNULIB_SRCDIR/gnulib-tool" ] || die "GNULIB_SRCDIR=$GNULIB_SRCDIR no contiene gnulib-tool"
         if [ -f "$SRC_DIR/GNULIB_COMMIT" ]; then
             want="$(tr -d '[:space:]' < "$SRC_DIR/GNULIB_COMMIT")"
