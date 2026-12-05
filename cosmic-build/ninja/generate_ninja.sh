@@ -126,6 +126,24 @@ build $TEMP_DIR/gcu/stamp: gcu_build | $ROOT_DIR/tools/cosmic-build/ninja/build_
 
 build $BIN_DIR/logengine: cpp_binary $ROOT_DIR/tools/cosmic-build/src/log_engine/LogEngine.cpp
 
+# --- sudo sin setuid (componente base de la imagen, no un .sps) ---
+# cauthd: PIN/biometría y tokens. cprivd: broker de elevación. sudo: cliente.
+build $BIN_DIR/cauthd: cargo_package | ALWAYS
+  package = cauthd
+  bin_name = cauthd
+
+build $BIN_DIR/cauth-pin: cargo_package | ALWAYS
+  package = cauthd
+  bin_name = cauth-pin
+
+build $BIN_DIR/cprivd: cargo_package | ALWAYS
+  package = cprivd
+  bin_name = cprivd
+
+build $BIN_DIR/sudo: cargo_package | ALWAYS
+  package = cprivd
+  bin_name = sudo
+
 # --- Empaquetado Etapa 1: Initrd Base ---
 build $TEMP_DIR/initrd-base.img: package_base_initrd $TEMP_DIR/gcu/stamp \
   $BIN_DIR/Image.gz \
@@ -136,6 +154,10 @@ build $TEMP_DIR/initrd-base.img: package_base_initrd $TEMP_DIR/gcu/stamp \
   $BIN_DIR/cosmic-splash \
   $BIN_DIR/corchd \
   $BIN_DIR/logengine \
+  $BIN_DIR/cauthd \
+  $BIN_DIR/cauth-pin \
+  $BIN_DIR/cprivd \
+  $BIN_DIR/sudo \
   | $PACKAGE_SCRIPT
 
 # ==============================================================================
@@ -187,7 +209,17 @@ build milestone1: phony \
   $BIN_DIR/sps \
   $BIN_DIR/cosmic-repo \
   $BIN_DIR/corchd \
-  $BIN_DIR/logengine
+  $BIN_DIR/logengine \
+  $BIN_DIR/cauthd \
+  $BIN_DIR/cauth-pin \
+  $BIN_DIR/cprivd \
+  $BIN_DIR/sudo
+
+build sudo: phony \
+  $BIN_DIR/cauthd \
+  $BIN_DIR/cauth-pin \
+  $BIN_DIR/cprivd \
+  $BIN_DIR/sudo
 
 build kernel: phony $BIN_DIR/Image.gz
 

@@ -104,6 +104,18 @@ check_needed_libs() {
   return 0
 }
 
+# Cadena de confianza de sudo: cprivd solo ejecuta binarios que sean de root y
+# cuyos directorios (hasta /) sean de root y no escribibles por grupo/otros.
+# Aquí se quita la escritura de grupo/otros según el umask de quien compila; el
+# dueño root lo ponen `cpio -R 0:0` y `mkfs.erofs --all-root`.
+normalize_perms() {
+  local root="$1"
+  chmod -R go-w "$root"
+  chmod 0755 "$root"
+  if [ -d "$root/tmp" ]; then chmod 1777 "$root/tmp"; fi
+  if [ -d "$root/var/lib/cauthd" ]; then chmod 0700 "$root/var/lib/cauthd"; fi
+}
+
 # -------------------------------------------------------------
 # ETAPA 1: Kernel + Base Initrd / Cmdline (CSH, Splash, CinitD)
 # -------------------------------------------------------------
@@ -113,15 +125,16 @@ build_base_initrd() {
   log "==> [ETAPA 1] Ensamblando imagen de arranque temprano (Kernel + CSH + Initrd)..."
 
   rm -rf "$rootfs_base"
-  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,usr/bin,usr/lib,var/log}
+  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,run,usr/bin,usr/lib,var/log,var/lib/cauthd,etc/sudo.d}
   # identidad mínima: nombres de usuario/grupo para glibc y hostname
   mkdir -p "$rootfs_base/root" "$rootfs_base/etc"
   printf 'root:x:0:0:root:/root:/usr/bin/csh\n' > "$rootfs_base/etc/passwd"
-  printf 'root:x:0:\n' > "$rootfs_base/etc/group"
+  # `admin`: el grupo que la política de sudo (sudo.conf) deja elevar privilegios
+  printf 'root:x:0:\nadmin:x:10:root\n' > "$rootfs_base/etc/group"
   printf 'cosmicos\n' > "$rootfs_base/etc/hostname"
 
   # Binarios esenciales del kernel / initrd temprano
-  local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine")
+  local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine" "cauthd" "cprivd" "cauth-pin" "sudo")
   for bin_name in "${base_bins[@]}"; do
     if [ -f "$BIN_DIR/$bin_name" ]; then
       cp "$BIN_DIR/$bin_name" "$rootfs_base/usr/bin/"
@@ -142,6 +155,16 @@ build_base_initrd() {
   fi
   install_runtime_libs "$rootfs_base"
   check_needed_libs "$rootfs_base"
+
+  # Política de sudo: debe ser de root y sin escritura para otros (cprivd lo exige)
+  local sudo_conf="$ROOT_DIR/daemons/cprivd/data/sudo.conf"
+  if [ -f "$sudo_conf" ]; then
+    cp "$sudo_conf" "$rootfs_base/etc/sudo.d/sudo.conf"
+    chmod 0644 "$rootfs_base/etc/sudo.d/sudo.conf"
+    log "  + [initrd] etc/sudo.d/sudo.conf instalado"
+  else
+    log "  ! [initrd] falta $sudo_conf: sin política, sudo denegará todo"
+  fi
 
   # Enlaces de arranque e intérprete
   if [ -f "$rootfs_base/usr/bin/cinitd" ]; then
@@ -168,8 +191,10 @@ EOF
 console=tty0 console=ttyAMA0 root=/dev/ram0 rw quiet splash init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL
 EOF
 
-  # Empaquetar initrd cpio comprimido
-  (cd "$rootfs_base" && find . | cpio -H newc -o 2>/dev/null | gzip -9 >"$target_img")
+  normalize_perms "$rootfs_base"
+
+  # Empaquetar initrd cpio comprimido (todo root:root: -R 0:0)
+  (cd "$rootfs_base" && find . | cpio -H newc -o -R 0:0 2>/dev/null | gzip -9 >"$target_img")
   local size
   size="$(du -h "$target_img" | cut -f1)"
   log "✓ [ETAPA 1] Primera imagen generada: $target_img ($size)"
@@ -206,7 +231,8 @@ Product=$PRODUCT
 Channel=$CHANNEL
 EOF
 
-  (cd "$rootfs_ui" && find . | cpio -H newc -o 2>/dev/null | gzip -9 >"$target_img")
+  normalize_perms "$rootfs_ui"
+  (cd "$rootfs_ui" && find . | cpio -H newc -o -R 0:0 2>/dev/null | gzip -9 >"$target_img")
   local size
   size="$(du -h "$target_img" | cut -f1)"
   log "✓ [ETAPA 2] Segunda imagen generada: $target_img ($size)"
@@ -302,9 +328,11 @@ build_gpt_disk() {
     command -v "$t" >/dev/null 2>&1 || die "Falta la herramienta '$t' (mkfs.erofs=erofs-utils, mkfs.vfat=dosfstools, mcopy/mmd=mtools, sfdisk=util-linux)"
   done
 
-  # Partición system (EROFS), con compresión si la herramienta la soporta
+  # Partición system (EROFS), todo root:root (--all-root) y con compresión si se puede
   rm -f "$erofs"
-  mkfs.erofs -zlz4hc "$erofs" "$system_tree" >/dev/null 2>&1 || mkfs.erofs "$erofs" "$system_tree" >/dev/null
+  mkfs.erofs --all-root -zlz4hc "$erofs" "$system_tree" >/dev/null 2>&1 ||
+    mkfs.erofs --all-root "$erofs" "$system_tree" >/dev/null 2>&1 ||
+    mkfs.erofs "$erofs" "$system_tree" >/dev/null
 
   # Partición ESP (FAT32) con la UKI como arranque por defecto (ruta de medio extraíble)
   local esp_mb
@@ -390,6 +418,8 @@ EOF
       cp -a "$d/." "$system_tree/"
     fi
   done
+
+  normalize_perms "$system_tree"
 
   # 5. Manifiesto
   local manifest="$TEMP_DIR/manifest.json"
