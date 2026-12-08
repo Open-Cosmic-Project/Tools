@@ -62,6 +62,27 @@ riscv64)
   ;;
 esac
 RUNTIME_LIBS=("libc.so.6" "libm.so.6" "libgcc_s.so.1" "libstdc++.so.6")
+source "$(dirname "${BASH_SOURCE[0]}")/needed_libs.sh"
+
+# Copia al rootfs las entradas de terminfo que usamos (compiladas con `tic` del host).
+# Fuentes: `infocmp -x` del host. Necesita ncurses (infocmp y tic) en la máquina de compilación.
+install_terminfo() {
+  local root="$1" dest="$1/usr/share/terminfo" t tmp
+  if ! command -v infocmp >/dev/null 2>&1 || ! command -v tic >/dev/null 2>&1; then
+    log "  ! [initrd] faltan infocmp/tic en el host: la imagen quedará SIN terminfo"
+    return 0
+  fi
+  tmp="$(mktemp -d)"
+  mkdir -p "$dest"
+  for t in linux vt100 xterm xterm-256color xterm-kitty; do
+    if infocmp -x "$t" >"$tmp/$t.src" 2>/dev/null && tic -x -o "$dest" "$tmp/$t.src" 2>/dev/null; then
+      log "  + [initrd] terminfo $t"
+    else
+      log "  ! [initrd] terminfo $t no existe en el host (¿falta instalar kitty o ncurses-term?)"
+    fi
+  done
+  rm -rf "$tmp"
+}
 
 install_runtime_libs() {
   local rootfs="$1" lib
@@ -125,13 +146,13 @@ build_base_initrd() {
   log "==> [ETAPA 1] Ensamblando imagen de arranque temprano (Kernel + CSH + Initrd)..."
 
   rm -rf "$rootfs_base"
-  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,run,usr/bin,usr/lib,var/log,var/lib/cauthd,etc/sudo.d}
+  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,run,usr/bin,usr/lib,var/log,var/lib/cauthd,etc/sudo.d,etc/cinit.d}
   # identidad mínima: nombres de usuario/grupo para glibc y hostname
   mkdir -p "$rootfs_base/root" "$rootfs_base/etc"
-  printf 'root:x:0:0:root:/root:/usr/bin/csh\n' > "$rootfs_base/etc/passwd"
+  printf 'root:x:0:0:root:/root:/usr/bin/csh\n' >"$rootfs_base/etc/passwd"
   # `admin`: el grupo que la política de sudo (sudo.conf) deja elevar privilegios
-  printf 'root:x:0:\nadmin:x:10:root\n' > "$rootfs_base/etc/group"
-  printf 'cosmicos\n' > "$rootfs_base/etc/hostname"
+  printf 'root:x:0:\nadmin:x:10:root\n' >"$rootfs_base/etc/group"
+  printf 'cosmicos\n' >"$rootfs_base/etc/hostname"
 
   # Binarios esenciales del kernel / initrd temprano
   local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine" "cauthd" "cprivd" "cauth-pin" "sudo")
@@ -153,6 +174,14 @@ build_base_initrd() {
   else
     log "  ! [initrd] sin coreutils: no existe $gcu_root (compila 'gcu' primero)"
   fi
+  # Utilidades base de GNU (grep, sed, find, awk, tar, gzip, less...), generadas por toolchain/base.sh
+  local base_root="$ROOT_DIR/toolchain/base-$ARCH"
+  if [ -d "$base_root/usr/bin" ]; then
+    cp -a "$base_root/usr/." "$rootfs_base/usr/"
+    log "  + [initrd] utilidades base ($(find "$base_root/usr/bin" -type f | wc -l) binarios)"
+  else
+    log "  ! [initrd] sin utilidades base: ejecuta toolchain/base.sh (grep, sed, find... no estarán)"
+  fi
   install_runtime_libs "$rootfs_base"
   check_needed_libs "$rootfs_base"
 
@@ -165,6 +194,20 @@ build_base_initrd() {
   else
     log "  ! [initrd] falta $sudo_conf: sin política, sudo denegará todo"
   fi
+
+  # terminfo: sin él, la edición de línea de csh no sabe borrar ni redibujar en pantalla
+  install_terminfo "$rootfs_base"
+
+  # Unidades de servicio de cinitd: <repo>/<componente>/data/cinit.d/*.toml -> /etc/cinit.d
+  local unit_count=0 unit_file
+  for unit_file in "$ROOT_DIR"/daemons/*/data/cinit.d/*.toml "$ROOT_DIR"/core/*/data/cinit.d/*.toml; do
+    [ -f "$unit_file" ] || continue
+    cp "$unit_file" "$rootfs_base/etc/cinit.d/$(basename "$unit_file")"
+    chmod 0644 "$rootfs_base/etc/cinit.d/$(basename "$unit_file")"
+    unit_count=$((unit_count + 1))
+    log "  + [initrd] etc/cinit.d/$(basename "$unit_file")"
+  done
+  [ "$unit_count" -gt 0 ] || log "  ! [initrd] sin unidades de servicio: cinitd no arrancará ningún demonio"
 
   # Enlaces de arranque e intérprete
   if [ -f "$rootfs_base/usr/bin/cinitd" ]; then
@@ -220,6 +263,11 @@ build_ui_image() {
       log "  ! [ui] Advertencia: binario $bin_name no encontrado en $BIN_DIR"
     fi
   done
+
+  install_needed_libs "$rootfs_ui" "$TEMP_DIR/rootfs-base"
+  install_xkb "$rootfs_ui"
+  install_libinput_data "$rootfs_ui"
+  install -D -m 0755 "$ROOT_DIR/tools/cosmic-build/ninja/cosmic-session-test" "$rootfs_ui/usr/bin/cosmic-session-test"
 
   cat <<EOF >"$rootfs_ui/etc/cosmic-ui.conf"
 [Desktop]

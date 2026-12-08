@@ -56,6 +56,14 @@ fi
 
 JOBS="$(nproc)"
 
+# Sysroot de C estáticas (toolchain/sysroot.sh). Solo para compilación cruzada y si existe.
+# Rutas ABSOLUTAS: pkg-config las usa desde el directorio de cada crate.
+CARGO_ENV=""
+SYSROOT_DIR="$(cd "$ROOT_DIR" && pwd)/toolchain/sysroot-$TARGET_ARCH"
+if [ "$TARGET_ARCH" != "x86_64" ] && [ -d "$SYSROOT_DIR/usr/lib/pkgconfig" ]; then
+  CARGO_ENV="PKG_CONFIG_SYSROOT_DIR=$SYSROOT_DIR PKG_CONFIG_LIBDIR=$SYSROOT_DIR/usr/lib/pkgconfig:$SYSROOT_DIR/usr/share/pkgconfig PKG_CONFIG_ALLOW_CROSS=1"
+fi
+
 # Dispositivo cuyo fragmento de kernel se fusiona sobre el defconfig del producto.
 # Por ahora QEMU; para un teléfono real: COSMIC_DEVICE=<carpeta en device/>
 DEVICE="${COSMIC_DEVICE:-qemu-$PRODUCT-$TARGET_ARCH}"
@@ -76,6 +84,7 @@ arch = $TARGET_ARCH
 kernel_arch = $KERNEL_ARCH
 go_arch = $GO_ARCH
 rust_target = $RUST_TARGET
+cargo_env = $CARGO_ENV
 cross = $CROSS_PREFIX
 cxx = $CXX_COMPILER
 product = $PRODUCT

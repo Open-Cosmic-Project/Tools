@@ -2,7 +2,7 @@
 # Motor de compilación rápido y unificado para CosmicOS (sin dependencias de Python)
 
 rule cargo_package
-  command = env CARGO_TARGET_DIR=$root_dir/target RUSTFLAGS='--cfg product="$product" --cfg channel="$channel"' COSMICOS_PRODUCT=$product COSMICOS_TARGET=$arch COSMICOS_CHANNEL=$channel cargo build --release -p $package --target $rust_target && cp $root_dir/target/$rust_target/release/$bin_name $out
+  command = env $cargo_env CARGO_TARGET_DIR=$root_dir/target RUSTFLAGS='--cfg product="$product" --cfg channel="$channel"' COSMICOS_PRODUCT=$product COSMICOS_TARGET=$arch COSMICOS_CHANNEL=$channel cargo build --release -p $package --target $rust_target && cp $root_dir/target/$rust_target/release/$bin_name $out
   description = CARGO_RUST
   pool = console
 

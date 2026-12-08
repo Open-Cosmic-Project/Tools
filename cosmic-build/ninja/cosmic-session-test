@@ -1,0 +1,26 @@
+#!/bin/sh
+# Prueba de sesión gráfica (solo desarrollo): arranca phanteonwm y creationde, espera N segundos
+# (15 por defecto), los detiene y te devuelve la consola con los logs a la vista.
+# Uso en el guest:  cosmic-session-test [segundos]
+#
+# OJO: phanteonwm elige backend winit (anidado) si ve WAYLAND_DISPLAY o DISPLAY. Por eso aquí se
+# quitan para el compositor y WAYLAND_DISPLAY solo se le da al cliente (creationde).
+R="${R:-/run}"
+export XDG_RUNTIME_DIR="$R/user/0"
+unset WAYLAND_DISPLAY DISPLAY
+mkdir -p "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
+phanteonwm >"$R/pwm.log" 2>&1 &
+P=$!
+sleep 2
+SOCK="$(ls "$XDG_RUNTIME_DIR" 2>/dev/null | grep -m1 '^wayland-[0-9][0-9]*$' || true)"
+[ -n "$SOCK" ] || SOCK=wayland-0
+WAYLAND_DISPLAY="$SOCK" creationde >"$R/cde.log" 2>&1 &
+C=$!
+sleep "${1:-15}"
+ls "$XDG_RUNTIME_DIR" >"$R/sock.txt" 2>&1
+kill $P $C 2>/dev/null
+wait
+echo "=== sockets en $XDG_RUNTIME_DIR (cliente uso: $SOCK) ==="; cat "$R/sock.txt"
+echo "=== phanteonwm (ultimas 25 lineas) ==="; tail -n 25 "$R/pwm.log"
+echo "=== creationde (ultimas 25 lineas) ==="; tail -n 25 "$R/cde.log"
