@@ -469,7 +469,7 @@ build_final_uki() {
   gzip -dc "$kernel_gz" >"$kernel_raw"
 
   local cmdline_file="$TEMP_DIR/cmdline.txt"
-  echo -n "console=tty0 console=ttyAMA0 root=/dev/ram0 rw $KERNEL_CMDLINE_EXTRA init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL" >"$cmdline_file"
+  echo -n "console=tty0 console=ttyAMA0 root=/dev/ram0 rw $KERNEL_CMDLINE_EXTRA init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL ip=dhcp" >"$cmdline_file"
 
   local osrel_file="$TEMP_DIR/os-release"
   cat <<EOF >"$osrel_file"
