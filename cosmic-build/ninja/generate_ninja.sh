@@ -183,9 +183,14 @@ build $BIN_DIR/cboard: cargo_package | ALWAYS
 
 build $BIN_DIR/creationde: cpp_binary $ROOT_DIR/ui/creationde/src/main.cpp
 
-build $BIN_DIR/sps: cargo_package | ALWAYS
-  package = sps
-  bin_name = sps
+
+# sps (CLI en Go) y sps-engine (motor en Rust): SIEMPRE juntos y en la misma etapa
+build $BIN_DIR/sps: go_build | ALWAYS
+  source_dir = $ROOT_DIR/pkg/sps/sps-cli/cmd/sps
+
+build $BIN_DIR/sps-engine: cargo_standalone | ALWAYS
+  manifest = $ROOT_DIR/pkg/sps/sps-engine/Cargo.toml
+  bin_name = sps-engine
 
 build $BIN_DIR/cosmic-repo: cargo_package | ALWAYS
   package = cosmic-repo
@@ -197,6 +202,7 @@ build $TEMP_DIR/system-ui.img: package_ui_image \
   $BIN_DIR/creationde \
   $BIN_DIR/cboard \
   $BIN_DIR/sps \
+  $BIN_DIR/sps-engine \
   $BIN_DIR/cosmic-repo \
   | $PACKAGE_SCRIPT
 
@@ -216,6 +222,7 @@ build milestone1: phony \
   $BIN_DIR/kernel-root \
   $BIN_DIR/clauncher \
   $BIN_DIR/sps \
+  $BIN_DIR/sps-engine \
   $BIN_DIR/cosmic-repo \
   $BIN_DIR/corchd \
   $BIN_DIR/logengine \

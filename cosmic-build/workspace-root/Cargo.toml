@@ -18,7 +18,6 @@ members = [
   "ui/phanteonwm",
   "ui/cboard",
   "ui/cosmic-splash",
-  "pkg/sps",
   "tools/cosmic-flash",
   "tools/cosmic-repo",
   "tools/cad",
@@ -31,7 +30,6 @@ default-members = [
   "core/cinitd",
   "core/kernel.root",
   "core/clauncher",
-  "pkg/sps",
   "libs/cosmic-core",
   "tools/cosmic-repo",
 ]

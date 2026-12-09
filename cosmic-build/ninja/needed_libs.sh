@@ -42,7 +42,7 @@ install_needed_libs() {
           missing["$lib"]=1
         fi
       done < <("$readelf" -d "$f" 2>/dev/null | sed -n 's/.*Shared library: \[\(.*\)\]/\1/p')
-    done < <(find "$rootfs/usr/bin" "$rootfs/usr/lib" -type f 2>/dev/null)
+    done < <(find "$rootfs/usr/bin" "$rootfs/usr/lib" "$rootfs/usr/libexec" -type f 2>/dev/null)
     [ "$changed" -eq 1 ] || break
   done
   for lib in "${!missing[@]}"; do

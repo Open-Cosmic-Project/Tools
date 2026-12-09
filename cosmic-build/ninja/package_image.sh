@@ -231,7 +231,7 @@ BUILD_SYSTEM="cosmic-build (Ninja+Go)"
 EOF
 
   cat <<EOF >"$rootfs_base/etc/cmdline.txt"
-console=tty0 console=ttyAMA0 root=/dev/ram0 rw quiet splash init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL
+console=tty0 console=ttyAMA0 root=/dev/ram0 rw quiet splash init=/usr/bin/cinitd product=$PRODUCT channel=$CHANNEL ip=dhcp
 EOF
 
   normalize_perms "$rootfs_base"
@@ -264,6 +264,14 @@ build_ui_image() {
     fi
   done
 
+  # sps-engine va en la MISMA etapa que sps (se actualizan juntos); engine.Locate() lo busca en /usr/libexec/sps
+  if [ -f "$BIN_DIR/sps-engine" ]; then
+    install -D -m 0755 "$BIN_DIR/sps-engine" "$rootfs_ui/usr/libexec/sps/sps-engine"
+    log "  + [ui] usr/libexec/sps/sps-engine instalado (junto a sps)"
+  else
+    log "  ! [ui] ERROR: falta $BIN_DIR/sps-engine; sin el motor, sps no funciona"
+    return 1
+  fi
   install_needed_libs "$rootfs_ui" "$TEMP_DIR/rootfs-base"
   install_xkb "$rootfs_ui"
   install_libinput_data "$rootfs_ui"
@@ -279,6 +287,24 @@ Product=$PRODUCT
 Channel=$CHANNEL
 EOF
 
+  # --- sps: canal, mirrorlist y llaveros (SOLO claves públicas). Mirror: SPS_MIRROR=<url> al compilar la imagen ---
+  install -d -m 0755 "$rootfs_ui/etc/sps.d/keys" "$rootfs_ui/etc/sps.d/repo-keys"
+  printf '# generado por package_image.sh\nChannel = %s\nArch = %s\nRepos = main\n' "$CHANNEL" "$ARCH" > "$rootfs_ui/etc/sps.d/sps.conf"
+  printf '# servidores (se prueban en orden)\nServer = %s\n' "${SPS_MIRROR:-http://192.168.1.17:8080}" > "$rootfs_ui/etc/sps.d/mirrorlist"
+  local sps_key sps_nrepo=0
+  for sps_key in "$ROOT_DIR"/pkg/sps/keys/repo/*.asc; do
+    [ -f "$sps_key" ] || continue
+    install -m 0644 "$sps_key" "$rootfs_ui/etc/sps.d/repo-keys/"; sps_nrepo=$((sps_nrepo + 1))
+  done
+  for sps_key in "$ROOT_DIR"/pkg/sps/keys/dev/*.asc; do
+    [ -f "$sps_key" ] || continue
+    install -m 0644 "$sps_key" "$rootfs_ui/etc/sps.d/keys/"
+  done
+  if [ "$sps_nrepo" -gt 0 ]; then
+    log "  + [sps] etc/sps.d (canal $CHANNEL, $sps_nrepo clave(s) de repositorio)"
+  else
+    log "  ! [sps] no hay clave del repositorio en pkg/sps/keys/repo/*.asc: 'sps -Sy' fallará"
+  fi
   normalize_perms "$rootfs_ui"
   (cd "$rootfs_ui" && find . | cpio -H newc -o -R 0:0 2>/dev/null | gzip -9 >"$target_img")
   local size

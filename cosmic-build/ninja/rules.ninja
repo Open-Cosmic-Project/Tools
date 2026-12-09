@@ -44,3 +44,8 @@ rule gcu_build
 rule package_uki
   command = $root_dir/tools/cosmic-build/ninja/package_image.sh --stage=uki $product $channel $arch $out_dir $root_dir $out
   description = UKI_FINAL
+
+rule cargo_standalone
+  command = cd $root_dir && env CARGO_TARGET_DIR=$root_dir/target/standalone cargo build --release --manifest-path $manifest --target $rust_target && cp $root_dir/target/standalone/$rust_target/release/$bin_name $out
+  description = CARGO_STANDALONE
+  pool = console
