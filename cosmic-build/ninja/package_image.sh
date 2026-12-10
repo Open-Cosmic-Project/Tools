@@ -294,10 +294,12 @@ EOF
   local sps_key sps_nrepo=0
   for sps_key in "$ROOT_DIR"/pkg/sps/keys/repo/*.asc; do
     [ -f "$sps_key" ] || continue
+    if grep -q "BEGIN PGP PRIVATE KEY BLOCK" "$sps_key"; then echo "[EMPAQUETADOR] FATAL: $sps_key es una clave PRIVADA; no puede estar en pkg/sps/keys" >&2; exit 1; fi
     install -m 0644 "$sps_key" "$rootfs_ui/etc/sps.d/repo-keys/"; sps_nrepo=$((sps_nrepo + 1))
   done
   for sps_key in "$ROOT_DIR"/pkg/sps/keys/dev/*.asc; do
     [ -f "$sps_key" ] || continue
+    if grep -q "BEGIN PGP PRIVATE KEY BLOCK" "$sps_key"; then echo "[EMPAQUETADOR] FATAL: $sps_key es una clave PRIVADA; no puede estar en pkg/sps/keys" >&2; exit 1; fi
     install -m 0644 "$sps_key" "$rootfs_ui/etc/sps.d/keys/"
   done
   if [ "$sps_nrepo" -gt 0 ]; then
