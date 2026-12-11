@@ -33,6 +33,11 @@ type Config struct {
 	Action   string
 	Jobs     int
 	Verbose  bool
+	Platform string // qemu | device | vbox  (gen/platforms/*.sh)
+	Device   string // carpeta en device/ (obligatoria con -platform device)
+	NoPrep   bool   // no preparar el sysroot automáticamente
+	GPU      string // auto | on | off: incluir Vulkan-Loader + Mesa en all/imagen
+	AllowPy  bool   // permite Python 3 + mako SOLO como herramienta de compilación de Mesa (prepare-gpu)
 	RootDir  string
 	OutDir   string
 	ToolsDir string
@@ -53,11 +58,16 @@ func printBanner() {
 func main() {
 	var cfg Config
 
-	flag.StringVar(&cfg.Product, "product", "phone", "Producto a compilar: phone, desktop")
+	flag.StringVar(&cfg.Product, "product", "phone", "Producto a compilar: phone, tablet, desktop")
 	flag.StringVar(&cfg.Channel, "channel", "eventhorizon", "Canal de estabilidad: eventhorizon, nebula, pulsar, singularity, quasar")
 	flag.StringVar(&cfg.Target, "target", "arm64", "Arquitectura objetivo: arm64, riscv64, x86_64")
 	flag.IntVar(&cfg.Jobs, "j", runtime.NumCPU(), "Número de trabajos paralelos")
 	flag.BoolVar(&cfg.Verbose, "v", false, "Salida verbosa de compilación")
+	flag.StringVar(&cfg.Platform, "platform", envOr("COSMIC_PLATFORM", "qemu"), "Plataforma: qemu, device, vbox (ver tools/cosmic-build/ninja/gen/platforms)")
+	flag.StringVar(&cfg.Device, "device", os.Getenv("COSMIC_DEVICE"), "Carpeta en device/ cuyo fragmento de kernel se fusiona (obligatoria con -platform device)")
+	flag.BoolVar(&cfg.NoPrep, "no-prepare", os.Getenv("COSMIC_PREPARE") == "off", "No preparar automáticamente las librerías del sysroot")
+	flag.StringVar(&cfg.GPU, "gpu", envOr("COSMIC_GPU", "auto"), "Pila gráfica (Vulkan-Loader + Mesa) en all/imagen: auto (si ya está o das -allow-python-buildtools), on, off")
+	flag.BoolVar(&cfg.AllowPy, "allow-python-buildtools", os.Getenv("COSMIC_ALLOW_PYTHON_BUILDTOOLS") == "1", "Acepta Python 3 + mako del host solo para compilar Mesa (meta prepare-gpu)")
 
 	flag.Usage = func() {
 		printBanner()
@@ -68,6 +78,9 @@ func main() {
 		fmt.Printf("  %simage%s           Empaqueta la imagen única del sistema en out/$PRODUCT-$TARGET/bin/\n", ColorGreen, ColorReset)
 		fmt.Printf("  %sall%s             Compila todo el sistema y empaqueta la imagen única\n", ColorGreen, ColorReset)
 		fmt.Printf("  %scheck%s           Verifica integridad y sumas SHA-256 de los artefactos en bin/\n", ColorGreen, ColorReset)
+		fmt.Printf("  %sprepare%s         Compila las librerías C del sysroot (toolchain/sysroot.sh); 'all' ya lo hace solo si falta\n", ColorGreen, ColorReset)
+		fmt.Printf("  %sprepare-gpu%s     Vulkan-Loader + Mesa (Venus/virgl) + GBM/EGL; 'all' lo incluye (ver -gpu); compilarlo requiere -allow-python-buildtools\n", ColorGreen, ColorReset)
+		fmt.Printf("  %svbox%s            Disco .vdi para VirtualBox (solo -platform vbox -target x86_64)\n", ColorGreen, ColorReset)
 		fmt.Printf("  %sclean%s           Limpia directorios out/ y target/\n\n", ColorGreen, ColorReset)
 		fmt.Printf("%sOpciones:%s\n", ColorBold, ColorReset)
 		flag.PrintDefaults()
@@ -106,8 +119,12 @@ func main() {
 
 	cfg.RootDir = rootDir
 	cfg.ToolsDir = filepath.Join(rootDir, "tools", "cosmic-build")
-	// out/$PRODUCT-$TARGET (ej: out/phone-arm64)
-	cfg.OutDir = filepath.Join(rootDir, "out", fmt.Sprintf("%s-%s", cfg.Product, cfg.Target))
+	// out/$PRODUCT-$TARGET (ej: out/phone-arm64); con otra plataforma que qemu: out/$PRODUCT-$TARGET-$PLATFORM
+	outName := fmt.Sprintf("%s-%s", cfg.Product, cfg.Target)
+	if cfg.Platform != "" && cfg.Platform != "qemu" {
+		outName += "-" + cfg.Platform
+	}
+	cfg.OutDir = filepath.Join(rootDir, "out", outName)
 
 	if cfg.Action == "clean" {
 		doClean(&cfg)
@@ -120,7 +137,8 @@ func main() {
 	// Ejecutar acción
 	startTime := time.Now()
 	switch cfg.Action {
-	case "milestone1", "all", "kernel", "image", "uki", "stage1", "stage2", "ui", "cmdline", "csh":
+	case "milestone1", "all", "kernel", "image", "uki", "stage1", "stage2", "ui", "cmdline", "csh",
+		"prepare", "prepare-gpu", "vbox":
 		err = runNinjaBuild(&cfg)
 	case "check":
 		err = runCheckArtifacts(&cfg)
@@ -139,11 +157,22 @@ func main() {
 	fmt.Printf("\n%s✓ Meta '%s' completada con éxito%s en %v\n\n", ColorGreen+ColorBold, cfg.Action, ColorReset, elapsed.Round(time.Millisecond))
 }
 
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
+}
+
 func printStatus(cfg *Config) {
 	fmt.Printf(" %s⚙ Configuración de Compilación:%s\n", ColorBold, ColorReset)
 	fmt.Printf("   • Producto:     %s%s%s\n", ColorCyan, cfg.Product, ColorReset)
 	fmt.Printf("   • Canal:        %s%s%s\n", ColorMagenta, cfg.Channel, ColorReset)
 	fmt.Printf("   • Arquitectura: %s%s%s\n", ColorYellow, cfg.Target, ColorReset)
+	fmt.Printf("   • Plataforma:   %s%s%s\n", ColorCyan, cfg.Platform, ColorReset)
+	if cfg.Device != "" {
+		fmt.Printf("   • Dispositivo:  %s%s%s\n", ColorCyan, cfg.Device, ColorReset)
+	}
 	fmt.Printf("   • Meta:         %s%s%s\n", ColorGreen, cfg.Action, ColorReset)
 	fmt.Printf("   • Hilos (jobs): %d\n", cfg.Jobs)
 	fmt.Printf("   • Directorios:  %s/bin%s, %s/temp%s, %s/logs%s\n",
@@ -201,6 +230,17 @@ func runNinjaBuild(cfg *Config) error {
 	// 1. Asegurar generación de build.ninja
 	genScript := filepath.Join(cfg.ToolsDir, "ninja", "generate_ninja.sh")
 	genCmd := exec.Command(genScript, cfg.Product, cfg.Channel, cfg.Target, cfg.RootDir, cfg.OutDir)
+	genCmd.Env = append(os.Environ(), "COSMIC_PLATFORM="+cfg.Platform)
+	if cfg.Device != "" {
+		genCmd.Env = append(genCmd.Env, "COSMIC_DEVICE="+cfg.Device)
+	}
+	if cfg.NoPrep {
+		genCmd.Env = append(genCmd.Env, "COSMIC_PREPARE=off")
+	}
+	genCmd.Env = append(genCmd.Env, "COSMIC_GPU="+cfg.GPU)
+	if cfg.AllowPy {
+		genCmd.Env = append(genCmd.Env, "COSMIC_ALLOW_PYTHON_BUILDTOOLS=1")
+	}
 	genCmd.Stdout = teeOut
 	genCmd.Stderr = teeErr
 	if err := genCmd.Run(); err != nil {
@@ -216,7 +256,7 @@ func runNinjaBuild(cfg *Config) error {
 	args = append(args, cfg.Action)
 
 	fmt.Printf("%s==> Ejecutando motor Ninja para la meta '%s' (logs en vivo en %s)...%s\n",
-		ColorCyan, cfg.Action, filepath.Join("out", fmt.Sprintf("%s-%s", cfg.Product, cfg.Target), "logs", "build.log"), ColorReset)
+		ColorCyan, cfg.Action, filepath.Join(strings.TrimPrefix(cfg.OutDir, cfg.RootDir+string(filepath.Separator)), "logs", "build.log"), ColorReset)
 
 	ninjaCmd := exec.Command("ninja", args...)
 	ninjaCmd.Stdout = teeOut
@@ -226,6 +266,10 @@ func runNinjaBuild(cfg *Config) error {
 		"CLICOLOR_FORCE=1",
 		"NINJA_STATUS=[%f/%t - %es] ",
 	)
+	if cfg.AllowPy {
+		// Solo lo lee toolchain/sysroot-gpu.sh; no forma parte de la línea de comando de ninja (ver gen/sections/prepare.sh).
+		ninjaCmd.Env = append(ninjaCmd.Env, "ALLOW_PYTHON_BUILDTOOLS=1")
+	}
 
 	return ninjaCmd.Run()
 }

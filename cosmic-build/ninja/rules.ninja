@@ -25,7 +25,8 @@ rule kernel_config
   pool = console
 
 rule kernel_image
-  command = make -C $kernel_dir ARCH=$kernel_arch CROSS_COMPILE=$cross Image.gz -j$jobs && cp $kernel_dir/arch/$kernel_arch/boot/Image.gz $out
+  # El artefacto se sigue llamando Image.gz aunque en x86_64 sea bzImage: así package_image.sh no cambia.
+  command = make -C $kernel_dir ARCH=$kernel_arch CROSS_COMPILE=$cross $kernel_target -j$jobs && cp $kernel_dir/arch/$kernel_boot/boot/$kernel_target $out
   description = KERNEL_IMAGE
 
 rule package_base_initrd
