@@ -85,3 +85,65 @@ install_libinput_data() {
   cp -a "$src"/*.quirks "$root/usr/share/libinput/"
   log "  + [libinput] usr/share/libinput ($(ls "$root/usr/share/libinput" | wc -l) archivos .quirks)"
 }
+
+# install_gpu_stack <rootfs> — pila gráfica (Vulkan loader + Mesa virtio/virgl + GBM/EGL/GLES) que
+# toolchain/sysroot-gpu.sh dejó en toolchain/sysroot-$ARCH (prefijo /usr, libdir lib). Va DENTRO de la imagen.
+# Mesa carga por dlopen (no aparecen como NEEDED): ICD de Vulkan, módulos gbm/ y dri/; por eso se copian
+# por nombre y luego install_needed_libs resuelve lo que ellos necesitan (libz, libexpat, glibc...).
+# Sin la marca .cosmic-prepared-gpu no hace nada (imagen sin pila gráfica, como antes).
+install_gpu_stack() {
+  local root="$1" sr="$ROOT_DIR/toolchain/sysroot-$ARCH" n=0 f d
+  if [ ! -e "$sr/.cosmic-prepared-gpu" ]; then
+    log "  ! [gpu] sin $sr/.cosmic-prepared-gpu: la imagen irá SIN Mesa/Vulkan (compila con -gpu on o 'prepare-gpu')"
+    return 0
+  fi
+  mkdir -p "$root/usr/lib" "$root/usr/share/vulkan/icd.d"
+  # bibliotecas (conservando enlaces .so -> .so.N como archivos reales vía cp -L solo en el nombre pedido)
+  for f in "$sr"/usr/lib/libvulkan*.so* "$sr"/usr/lib/libgallium*.so* "$sr"/usr/lib/libEGL*.so* \
+           "$sr"/usr/lib/libGLESv2*.so* "$sr"/usr/lib/libgbm*.so* "$sr"/usr/lib/libglapi*.so* \
+           "$sr"/usr/lib/libz.so.1 "$sr"/usr/lib/libexpat.so.1; do
+    [ -e "$f" ] || continue
+    [ -L "$f" ] && case "$f" in *.so) continue ;; esac   # enlaces de desarrollo (libX.so) no hacen falta
+    # un archivo real con nombre versionado completo se omite si un enlace .so.N ya lo resuelve (evita duplicar)
+    if [ ! -L "$f" ]; then
+      local l dup=0
+      for l in "$(dirname "$f")"/*; do [ -L "$l" ] && [ "$(readlink -f "$l")" = "$(readlink -f "$f")" ] && case "$l" in *.so.[0-9]*) dup=1 ;; esac; done
+      [ "$dup" -eq 1 ] && continue
+    fi
+    cp -aL "$f" "$root/usr/lib/$(basename "$f")"
+    n=$((n + 1))
+  done
+  # módulos dlopen: gbm/ (dri_gbm.so) y dri/ si existe
+  for d in gbm dri; do
+    if [ -d "$sr/usr/lib/$d" ]; then
+      rm -rf "$root/usr/lib/$d"; cp -aL "$sr/usr/lib/$d" "$root/usr/lib/$d"
+      log "  + [gpu] usr/lib/$d/ ($(ls "$root/usr/lib/$d" | wc -l) módulos)"
+    fi
+  done
+  # ICD de Vulkan (JSON) y configuración de drivers de Mesa
+  if compgen -G "$sr/usr/share/vulkan/icd.d/*.json" >/dev/null; then
+    cp -a "$sr"/usr/share/vulkan/icd.d/*.json "$root/usr/share/vulkan/icd.d/"
+    log "  + [gpu] usr/share/vulkan/icd.d ($(ls "$root/usr/share/vulkan/icd.d" | tr '\n' ' '))"
+  else
+    log "  ! [gpu] no hay ICD JSON en $sr/usr/share/vulkan/icd.d: Vulkan no encontrará drivers"
+  fi
+  if [ -d "$sr/usr/share/drirc.d" ]; then
+    mkdir -p "$root/usr/share/drirc.d"; cp -a "$sr"/usr/share/drirc.d/. "$root/usr/share/drirc.d/"
+  fi
+  # quitar símbolos de depuración (libgallium pasa de ~19 MB a bastante menos); solo lo copiado aquí
+  local strip="${CROSS_PREFIX:-}strip" before after
+  if command -v "$strip" >/dev/null 2>&1; then
+    before=$(du -sk "$root/usr/lib" | cut -f1)
+    for f in "$root"/usr/lib/libvulkan*.so* "$root"/usr/lib/libgallium*.so* "$root"/usr/lib/libEGL*.so* \
+             "$root"/usr/lib/libGLESv2*.so* "$root"/usr/lib/libgbm*.so* "$root"/usr/lib/gbm/*.so "$root"/usr/lib/dri/*.so; do
+      [ -f "$f" ] && "$strip" --strip-unneeded "$f" 2>/dev/null || true
+    done
+    after=$(du -sk "$root/usr/lib" | cut -f1)
+    log "  + [gpu] strip: usr/lib ${before} KiB -> ${after} KiB"
+  else
+    log "  ! [gpu] $strip no disponible: las bibliotecas van sin recortar"
+  fi
+  log "  + [gpu] $n bibliotecas Mesa/Vulkan copiadas a usr/lib"
+  # el ICD apunta a libvulkan_virtio.so: debe existir (si no, vulkaninfo no ve ningún dispositivo)
+  [ -e "$root/usr/lib/libvulkan_virtio.so" ] || log "  ! [gpu] falta usr/lib/libvulkan_virtio.so (¿Mesa sin -Dvulkan-drivers=virtio?)"
+}

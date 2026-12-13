@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"time"
@@ -53,6 +54,46 @@ func printBanner() {
                                \____/      ` + ColorReset)
 	fmt.Println(ColorGray + "  Sistema Unificado de Compilación — OpenCosmicProject (OCP)" + ColorReset)
 	fmt.Println()
+}
+
+// Entradas que acaban en nombres de archivo y en comandos de shell de build.ninja: se validan antes.
+// Un nombre con ".." o "/" resolvería a otro archivo (equivalencia de rutas) y una ruta con espacios,
+// comillas o "$" rompería o inyectaría código en los comandos.
+var (
+	nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*$`)
+	pathRe = regexp.MustCompile(`^[A-Za-z0-9_./+@,=-]+$`)
+)
+
+func checkName(what, v string, optional bool) error {
+	if v == "" && optional {
+		return nil
+	}
+	if !nameRe.MatchString(v) || strings.Contains(v, "..") {
+		return fmt.Errorf("%s no válido: %q (solo a-z 0-9 . _ - ; sin '..')", what, v)
+	}
+	return nil
+}
+
+func checkPath(what, v string) error {
+	if !pathRe.MatchString(v) {
+		return fmt.Errorf("%s contiene caracteres que el shell o Ninja interpretarían: %q (usa solo letras, números y _ . / + @ , = - ; mueve el árbol o usa un enlace simbólico)", what, v)
+	}
+	return nil
+}
+
+func validateConfig(cfg *Config) error {
+	for _, c := range []struct {
+		what, v string
+		opt     bool
+	}{{"producto", cfg.Product, false}, {"canal", cfg.Channel, false}, {"arquitectura", cfg.Target, false}, {"plataforma", cfg.Platform, true}, {"dispositivo", cfg.Device, true}} {
+		if err := checkName(c.what, c.v, c.opt); err != nil {
+			return err
+		}
+	}
+	if err := checkPath("la raíz del proyecto", cfg.RootDir); err != nil {
+		return err
+	}
+	return checkPath("el directorio de salida", cfg.OutDir)
 }
 
 func main() {
@@ -125,6 +166,11 @@ func main() {
 		outName += "-" + cfg.Platform
 	}
 	cfg.OutDir = filepath.Join(rootDir, "out", outName)
+
+	if err := validateConfig(&cfg); err != nil {
+		fmt.Fprintf(os.Stderr, "%sError:%s %v\n", ColorRed, ColorReset, err)
+		os.Exit(2)
+	}
 
 	if cfg.Action == "clean" {
 		doClean(&cfg)

@@ -264,6 +264,12 @@ build_ui_image() {
     fi
   done
 
+  # diagnóstico opcional: gpu-probe (comprueba DRM/GBM/Vulkan dentro del sistema); no falla si no existe
+  if [ -f "$BIN_DIR/gpu-probe" ]; then
+    install -m 0755 "$BIN_DIR/gpu-probe" "$rootfs_ui/usr/bin/gpu-probe"
+    log "  + [ui] usr/bin/gpu-probe instalado (diagnóstico)"
+  fi
+
   # sps-engine va en la MISMA etapa que sps (se actualizan juntos); engine.Locate() lo busca en /usr/libexec/sps
   if [ -f "$BIN_DIR/sps-engine" ]; then
     install -D -m 0755 "$BIN_DIR/sps-engine" "$rootfs_ui/usr/libexec/sps/sps-engine"
@@ -272,6 +278,8 @@ build_ui_image() {
     log "  ! [ui] ERROR: falta $BIN_DIR/sps-engine; sin el motor, sps no funciona"
     return 1
   fi
+  # pila gráfica (Mesa/Vulkan) primero: sus dependencias se resuelven en la misma pasada que las de phanteonwm
+  install_gpu_stack "$rootfs_ui"
   install_needed_libs "$rootfs_ui" "$TEMP_DIR/rootfs-base"
   install_xkb "$rootfs_ui"
   install_libinput_data "$rootfs_ui"

@@ -37,6 +37,14 @@ BIN_DIR="$BUILD_DIR/bin"
 TEMP_DIR="$BUILD_DIR/temp"
 LOGS_DIR="$BUILD_DIR/logs"
 
+# Entradas -> nombres de archivo y texto de comandos de shell: se validan ANTES de usarlas.
+# (un nombre con ".." o "/" haría que `source gen/targets/$TARGET_ARCH.sh` ejecute OTRO script; y las
+#  rutas con espacios, comillas o $ romperían o inyectarían código en los comandos de build.ninja.)
+safe_name() { case "$2" in ''|*[!a-z0-9._-]*|.*|*..*) die "$1 no válido: '$2' (solo a-z 0-9 . _ - ; sin '..' ni punto inicial)" ;; esac; }
+safe_path() { case "$2" in ''|*[!A-Za-z0-9_./+@,=-]*) die "$1 contiene caracteres que el shell o Ninja interpretarían: '$2' (usa solo letras, números y _ . / + @ , = -; mueve el árbol o usa un enlace simbólico)" ;; esac; }
+safe_name producto "$PRODUCT"; safe_name canal "$CHANNEL"; safe_name arquitectura "$TARGET_ARCH"; safe_name plataforma "$PLATFORM"
+safe_path "la raíz ($ROOT_DIR)" "$ROOT_DIR"; safe_path "el directorio de salida" "$BUILD_DIR"
+
 [ -f "$GEN_DIR/targets/$TARGET_ARCH.sh" ] || die "arquitectura desconocida '$TARGET_ARCH' (disponibles: $(available "$GEN_DIR/targets"))"
 [ -f "$GEN_DIR/platforms/$PLATFORM.sh" ] || die "plataforma desconocida '$PLATFORM' (disponibles: $(available "$GEN_DIR/platforms"))"
 
@@ -90,6 +98,7 @@ fi
 # shellcheck source=/dev/null
 source "$GEN_DIR/platforms/$PLATFORM.sh"
 DEVICE="${COSMIC_DEVICE:-$(platform_default_device)}"
+[ -z "$DEVICE" ] || safe_name dispositivo "$DEVICE"
 platform_check
 DEVICE_FRAGMENT="$ROOT_DIR/device/$DEVICE/kernel.config"
 PACKAGE_SCRIPT="$ROOT_DIR/tools/cosmic-build/ninja/package_image.sh"
