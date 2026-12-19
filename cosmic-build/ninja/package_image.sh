@@ -254,7 +254,7 @@ build_ui_image() {
   rm -rf "$rootfs_ui"
   mkdir -p "$rootfs_ui"/{etc/xdg,usr/bin,usr/lib,usr/share/wayland,usr/share/applications}
 
-  local ui_bins=("phanteonwm" "creationde" "cboard" "sps" "cosmic-repo")
+  local ui_bins=("phanteonwm" "creationde" "cboard" "sps" "cosmic-repo" "cosmic-term")
   for bin_name in "${ui_bins[@]}"; do
     if [ -f "$BIN_DIR/$bin_name" ]; then
       cp "$BIN_DIR/$bin_name" "$rootfs_ui/usr/bin/"
@@ -268,6 +268,33 @@ build_ui_image() {
   if [ -f "$BIN_DIR/gpu-probe" ]; then
     install -m 0755 "$BIN_DIR/gpu-probe" "$rootfs_ui/usr/bin/gpu-probe"
     log "  + [ui] usr/bin/gpu-probe instalado (diagnóstico)"
+  fi
+  # diagnóstico opcional: gpu-probe-wl (cliente Vulkan sobre Wayland; prueba de punta a punta el dmabuf con el compositor)
+  if [ -f "$BIN_DIR/gpu-probe-wl" ]; then
+    install -m 0755 "$BIN_DIR/gpu-probe-wl" "$rootfs_ui/usr/bin/gpu-probe-wl"
+    log "  + [ui] usr/bin/gpu-probe-wl instalado (diagnóstico)"
+  fi
+
+  # fuentes del sistema: una subcarpeta por familia en toolchain/fonts/<familia>/ con los .ttf/.otf y su licencia.
+  # Una familia SIN archivo de licencia al lado no entra a la imagen (no se redistribuye lo que no se puede justificar).
+  local fonts_src="$ROOT_DIR/toolchain/fonts" fam_dir fam lic f nfonts=0
+  if [ -d "$fonts_src" ]; then
+    for fam_dir in "$fonts_src"/*/; do
+      [ -d "$fam_dir" ] || continue
+      fam="$(basename "$fam_dir")"
+      lic="$(find "$fam_dir" -maxdepth 1 -type f \( -iname 'OFL*' -o -iname 'LICENSE*' -o -iname 'COPYING*' \) | head -n1)"
+      if [ -z "$lic" ]; then
+        log "  ! [ui] fuente '$fam' omitida: falta su licencia (OFL.txt/LICENSE) en $fam_dir"
+        continue
+      fi
+      mkdir -p "$rootfs_ui/usr/share/fonts/cosmic/$fam" "$rootfs_ui/usr/share/licenses/$fam"
+      while IFS= read -r f; do
+        install -m 0644 "$f" "$rootfs_ui/usr/share/fonts/cosmic/$fam/"
+        nfonts=$((nfonts + 1))
+      done < <(find "$fam_dir" -maxdepth 1 -type f \( -iname '*.ttf' -o -iname '*.otf' \))
+      install -m 0644 "$lic" "$rootfs_ui/usr/share/licenses/$fam/"
+    done
+    log "  + [ui] $nfonts archivos de fuente instalados en usr/share/fonts/cosmic"
   fi
 
   # sps-engine va en la MISMA etapa que sps (se actualizan juntos); engine.Locate() lo busca en /usr/libexec/sps

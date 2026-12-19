@@ -89,6 +89,8 @@ install_libinput_data() {
 # install_gpu_stack <rootfs> — pila gráfica (Vulkan loader + Mesa virtio/virgl + GBM/EGL/GLES) que
 # toolchain/sysroot-gpu.sh dejó en toolchain/sysroot-$ARCH (prefijo /usr, libdir lib). Va DENTRO de la imagen.
 # Mesa carga por dlopen (no aparecen como NEEDED): ICD de Vulkan, módulos gbm/ y dri/; por eso se copian
+# (y libwayland-client, que el Vulkan-Loader abre con dlopen al crear una superficie Wayland: sin ella los clientes
+# Vulkan no pueden presentar en PhanteonWM aunque todo lo demás esté; y libxkbcommon.so.0, que winit/iced abren con dlopen)
 # por nombre y luego install_needed_libs resuelve lo que ellos necesitan (libz, libexpat, glibc...).
 # Sin la marca .cosmic-prepared-gpu no hace nada (imagen sin pila gráfica, como antes).
 install_gpu_stack() {
@@ -101,7 +103,10 @@ install_gpu_stack() {
   # bibliotecas (conservando enlaces .so -> .so.N como archivos reales vía cp -L solo en el nombre pedido)
   for f in "$sr"/usr/lib/libvulkan*.so* "$sr"/usr/lib/libgallium*.so* "$sr"/usr/lib/libEGL*.so* \
            "$sr"/usr/lib/libGLESv2*.so* "$sr"/usr/lib/libgbm*.so* "$sr"/usr/lib/libglapi*.so* \
-           "$sr"/usr/lib/libz.so.1 "$sr"/usr/lib/libexpat.so.1; do
+           "$sr"/usr/lib/libz.so.1 "$sr"/usr/lib/libexpat.so.1 \
+           "$sr"/usr/lib/libxkbcommon.so* \
+           "$sr"/usr/lib/libwayland-client.so* "$sr"/usr/lib/libwayland-server.so* "$sr"/usr/lib/libwayland-egl.so* \
+           "$sr"/usr/lib/libffi.so.[0-9]*; do
     [ -e "$f" ] || continue
     [ -L "$f" ] && case "$f" in *.so) continue ;; esac   # enlaces de desarrollo (libX.so) no hacen falta
     # un archivo real con nombre versionado completo se omite si un enlace .so.N ya lo resuelve (evita duplicar)
@@ -135,7 +140,8 @@ install_gpu_stack() {
   if command -v "$strip" >/dev/null 2>&1; then
     before=$(du -sk "$root/usr/lib" | cut -f1)
     for f in "$root"/usr/lib/libvulkan*.so* "$root"/usr/lib/libgallium*.so* "$root"/usr/lib/libEGL*.so* \
-             "$root"/usr/lib/libGLESv2*.so* "$root"/usr/lib/libgbm*.so* "$root"/usr/lib/gbm/*.so "$root"/usr/lib/dri/*.so; do
+             "$root"/usr/lib/libGLESv2*.so* "$root"/usr/lib/libgbm*.so* "$root"/usr/lib/gbm/*.so "$root"/usr/lib/dri/*.so \
+             "$root"/usr/lib/libwayland-*.so* "$root"/usr/lib/libffi.so* "$root"/usr/lib/libxkbcommon.so*; do
       [ -f "$f" ] && "$strip" --strip-unneeded "$f" 2>/dev/null || true
     done
     after=$(du -sk "$root/usr/lib" | cut -f1)
@@ -145,5 +151,6 @@ install_gpu_stack() {
   fi
   log "  + [gpu] $n bibliotecas Mesa/Vulkan copiadas a usr/lib"
   # el ICD apunta a libvulkan_virtio.so: debe existir (si no, vulkaninfo no ve ningún dispositivo)
+  [ -e "$root/usr/lib/libwayland-client.so.0" ] || log "  ! [gpu] falta usr/lib/libwayland-client.so.0 (¿sysroot-gpu.sh v4 sin Wayland? los clientes Vulkan no podrán presentar)"
   [ -e "$root/usr/lib/libvulkan_virtio.so" ] || log "  ! [gpu] falta usr/lib/libvulkan_virtio.so (¿Mesa sin -Dvulkan-drivers=virtio?)"
 }

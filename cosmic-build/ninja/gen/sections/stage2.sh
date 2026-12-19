@@ -15,6 +15,11 @@ build $BIN_DIR/cboard: cargo_package | ALWAYS
   package = cboard
   bin_name = cboard
 
+# Terminal (iced + alacritty_terminal): dinámica contra glibc; libvulkan/libwayland/libxkbcommon se abren con dlopen
+build $BIN_DIR/cosmic-term: cargo_package | ALWAYS
+  package = cosmic-term
+  bin_name = cosmic-term
+
 build $BIN_DIR/creationde: cpp_binary $ROOT_DIR/ui/creationde/src/main.cpp
 
 
@@ -35,6 +40,7 @@ build $TEMP_DIR/system-ui.img: package_ui_image \
   $BIN_DIR/phanteonwm \
   $BIN_DIR/creationde \
   $BIN_DIR/cboard \
+  $BIN_DIR/cosmic-term \
   $BIN_DIR/sps \
   $BIN_DIR/sps-engine \
   $BIN_DIR/cosmic-repo \

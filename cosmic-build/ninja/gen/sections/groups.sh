@@ -33,6 +33,7 @@ build cmdline: phony $BIN_DIR/csh
 build ui: phony \
   $BIN_DIR/phanteonwm \
   $BIN_DIR/cboard \
+  $BIN_DIR/cosmic-term \
   $BIN_DIR/creationde
 
 build stage1: phony $TEMP_DIR/initrd-base.img
