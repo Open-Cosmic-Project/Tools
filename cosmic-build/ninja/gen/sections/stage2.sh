@@ -20,7 +20,10 @@ build $BIN_DIR/cosmic-term: cargo_package | ALWAYS
   package = cosmic-term
   bin_name = cosmic-term
 
-build $BIN_DIR/creationde: cpp_binary $ROOT_DIR/ui/creationde/src/main.cpp
+# Shell gráfica (glass-core + wgpu/Vulkan + SCTK LayerShell/XDG): libvulkan/libwayland se cargan en runtime
+build $BIN_DIR/creationde: cargo_package | ALWAYS$PREPARE_ORDER
+  package = creationde
+  bin_name = creationde
 
 
 # sps (CLI en Go) y sps-engine (motor en Rust): SIEMPRE juntos y en la misma etapa
