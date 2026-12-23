@@ -146,13 +146,36 @@ build_base_initrd() {
   log "==> [ETAPA 1] Ensamblando imagen de arranque temprano (Kernel + CSH + Initrd)..."
 
   rm -rf "$rootfs_base"
-  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,run,usr/bin,usr/lib,var/log,var/lib/cauthd,etc/sudo.d,etc/cinit.d}
+  mkdir -p "$rootfs_base"/{bin,sbin,etc,proc,sys,dev,boot,mnt,tmp,run,usr/bin,usr/lib,var/log,var/lib/cauthd,etc/sudo.d,etc/cinit.d,var/lib/sps/sync,var/cache/sps,usr/apps/tools,usr/apps/libs}
+  chmod 0755 "$rootfs_base/var/lib/sps" "$rootfs_base/var/lib/sps/sync" "$rootfs_base/var/cache/sps"
+  chmod 0755 "$rootfs_base/usr/apps" "$rootfs_base/usr/apps/tools" "$rootfs_base/usr/apps/libs"
   # identidad mínima: nombres de usuario/grupo para glibc y hostname
   mkdir -p "$rootfs_base/root" "$rootfs_base/etc"
   printf 'root:x:0:0:root:/root:/usr/bin/csh\n' >"$rootfs_base/etc/passwd"
   # `admin`: el grupo que la política de sudo (sudo.conf) deja elevar privilegios
-  printf 'root:x:0:\nadmin:x:10:root\n' >"$rootfs_base/etc/group"
+  local admin_members="root" user_group=""
+  # Usuario de desarrollo opcional: COSMIC_DEV_USER=<nombre> ./cosmic-build ...
+  # cinitd lee /etc/cosmic/tty5.user y arranca la sesión de tty5 como ese usuario; root queda detrás de sudo
+  # (el usuario entra en `admin`). Sin la variable la imagen es idéntica a la de antes. El home no se crea aquí:
+  # el initrd se empaqueta con `-R 0:0` (todo root) y lo crea cinitd al arrancar, con el dueño correcto.
+  if [ -n "${COSMIC_DEV_USER:-}" ]; then
+    case "$COSMIC_DEV_USER" in
+      root|admin|[!abcdefghijklmnopqrstuvwxyz_]*|*[!abcdefghijklmnopqrstuvwxyz0123456789_-]*)
+        die "COSMIC_DEV_USER no válido: '$COSMIC_DEV_USER' (letras minúsculas, dígitos, _ y -; empieza por letra o _; ni root ni admin)" ;;
+    esac
+    [ "${#COSMIC_DEV_USER}" -le 32 ] || die "COSMIC_DEV_USER demasiado largo (máx. 32): '$COSMIC_DEV_USER'"
+    printf '%s:x:1000:1000:%s:/home/%s:/usr/bin/csh\n' "$COSMIC_DEV_USER" "$COSMIC_DEV_USER" "$COSMIC_DEV_USER" \
+      >>"$rootfs_base/etc/passwd"
+    admin_members="root,$COSMIC_DEV_USER"
+    user_group="$(printf '%s:x:1000:\n' "$COSMIC_DEV_USER")"
+    mkdir -p "$rootfs_base/etc/cosmic"
+    printf '%s\n' "$COSMIC_DEV_USER" >"$rootfs_base/etc/cosmic/tty5.user"
+    log "  + [initrd] usuario de desarrollo '$COSMIC_DEV_USER' (uid 1000, grupo admin); tty5 correrá como él"
+  fi
+  printf 'root:x:0:\nadmin:x:10:%s\n' "$admin_members" >"$rootfs_base/etc/group"
+  [ -z "$user_group" ] || printf '%s\n' "$user_group" >>"$rootfs_base/etc/group"
   printf 'cosmicos\n' >"$rootfs_base/etc/hostname"
+  printf '%s\n' 'NAME="CosmicOS"' 'PRETTY_NAME="CosmicOS"' 'ID=cosmicos' 'VERSION_ID=0.1' >"$rootfs_base/etc/os-release"
 
   # Binarios esenciales del kernel / initrd temprano
   local base_bins=("cinitd" "kernel-root" "clauncher" "csh" "cosmic-splash" "corchd" "logengine" "cauthd" "cprivd" "cauth-pin" "sudo")
