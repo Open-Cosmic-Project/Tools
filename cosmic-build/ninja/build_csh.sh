@@ -46,9 +46,9 @@ case "$ARCH" in
 esac
 #
 # Verificar que el sysroot de ncurses existe
-if [ ! -d "$SYSROOT/include" ] || [ ! -d "$SYSROOT/lib" ]; then
+if [ ! -d "$SYSROOT/usr/include" ] || [ ! -d "$SYSROOT/usr/lib" ]; then
     echo "[CSH] Error: sysroot de ncurses no encontrado en $SYSROOT" >&2
-    echo "[CSH] Ejecuta primero la compilación de ncurses para $ARCH" >&2
+    echo "[CSH] Ejecuta primero toolchain/sysroot.sh (compila ncurses en sysroot-$ARCH/usr)" >&2
     exit 1
 fi
 #
@@ -66,8 +66,8 @@ fi
 if [ "$NEEDS_CONFIGURE" -eq 1 ]; then
     echo "[CSH] Configurando CSH para $ARCH ($HOST_TRIPLE)..."
 #
-    export CPPFLAGS="-I$SYSROOT/include -I$SYSROOT/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
-    export LDFLAGS="-L$SYSROOT/lib"
+    export CPPFLAGS="-I$SYSROOT/usr/include -I$SYSROOT/usr/include/ncursesw -DCOSMICOS_PRODUCT=\"$PRODUCT\" -DPRODUCT_$PRODUCT -DCOSMICOS_TARGET=\"$ARCH\" -DCOSMICOS_CHANNEL=\"$CHANNEL\""
+    export LDFLAGS="-L$SYSROOT/usr/lib"
     export LIBS="-lncursesw -ltinfow"
 #
     if [ -n "$HOST_TRIPLE" ]; then
