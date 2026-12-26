@@ -348,7 +348,7 @@ EOF
   # --- sps: canal, mirrorlist y llaveros (SOLO claves públicas). Mirror: SPS_MIRROR=<url> al compilar la imagen ---
   install -d -m 0755 "$rootfs_ui/etc/sps.d/keys" "$rootfs_ui/etc/sps.d/repo-keys"
   printf '# generado por package_image.sh\nChannel = %s\nArch = %s\nRepos = main\n' "$CHANNEL" "$ARCH" > "$rootfs_ui/etc/sps.d/sps.conf"
-  printf '# servidores (se prueban en orden)\nServer = %s\n' "${SPS_MIRROR:-http://192.168.1.17:8080}" > "$rootfs_ui/etc/sps.d/mirrorlist"
+  { printf "# servidores (se prueban en orden)\nServer = %s\n" "${SPS_MIRROR:-http://192.168.1.17:8080}"; [ -z "${SPS_MIRROR_EXTRA:-}" ] || printf "Server = %s\n" "$SPS_MIRROR_EXTRA"; } > "$rootfs_ui/etc/sps.d/mirrorlist"
   local sps_key sps_nrepo=0
   for sps_key in "$ROOT_DIR"/pkg/sps/keys/repo/*.asc; do
     [ -f "$sps_key" ] || continue
