@@ -187,6 +187,15 @@ build_base_initrd() {
       log "  ! [initrd] Advertencia: binario $bin_name no encontrado aún en $BIN_DIR"
     fi
   done
+  # cshim: sps lo copia a /usr/apps/bin/<id> al instalar una tool
+  if [ -f "$BIN_DIR/cshim" ]; then
+    mkdir -p "$rootfs_base/usr/libexec/sps"
+    cp "$BIN_DIR/cshim" "$rootfs_base/usr/libexec/sps/cshim"
+    chmod 0755 "$rootfs_base/usr/libexec/sps/cshim"
+    log "  + [initrd] usr/libexec/sps/cshim instalado"
+  else
+    log "  ! [initrd] Advertencia: cshim no encontrado en $BIN_DIR (las tools no tendrán acceso directo)"
+  fi
 
   # Runtime de glibc (cargador dinámico + librerías) y verificación
   # coreutils (un binario + enlaces simbólicos), generado por build_gcu.sh
