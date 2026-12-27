@@ -29,6 +29,11 @@ build $BIN_DIR/clauncher: cargo_package | ALWAYS
   package = clauncher
   bin_name = clauncher
 
+# cshim: acceso directo de las tools (sps lo copia a /usr/apps/bin/<id>); sale del mismo paquete que clauncher
+build $BIN_DIR/cshim: cargo_package | ALWAYS
+  package = clauncher
+  bin_name = cshim
+
 build $BIN_DIR/csh: csh_build | ALWAYS
 
 build $BIN_DIR/cosmic-splash: cargo_package | ALWAYS
@@ -67,6 +72,7 @@ build $TEMP_DIR/initrd-base.img: package_base_initrd $TEMP_DIR/gcu/stamp \
   $BIN_DIR/cinitd \
   $BIN_DIR/kernel-root \
   $BIN_DIR/clauncher \
+  $BIN_DIR/cshim \
   $BIN_DIR/csh \
   $BIN_DIR/cosmic-splash \
   $BIN_DIR/corchd \

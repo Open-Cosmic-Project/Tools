@@ -8,6 +8,7 @@ build milestone1: phony \
   $BIN_DIR/cinitd \
   $BIN_DIR/kernel-root \
   $BIN_DIR/clauncher \
+  $BIN_DIR/cshim \
   $BIN_DIR/sps \
   $BIN_DIR/sps-engine \
   $BIN_DIR/cosmic-repo \
