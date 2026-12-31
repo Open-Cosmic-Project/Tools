@@ -31,6 +31,21 @@ Un nombre solo puede tener un tipo, y un paquete no cambia de tipo entre version
 
 El `Manifest.json` va dentro del .sps; el índice trae su `manifest_sha256` para comparar tras desempaquetar.
 
+## index.db.zst (índice en SQLite)
+
+Mismo contenido que `index.json`, en una base SQLite comprimida con zstd, junto a su firma `index.db.zst.sig`
+(OpenPGP desasociada, **sobre el archivo comprimido**, con la clave del repositorio). Lo genera `sps-engine make-db`
+dentro de `repo-release.sh` si hay motor (`SPS_ENGINE_BIN`); si no, se publica solo el JSON.
+
+- Tablas: `meta` (schema, format, channel, repo, arch, generated_at, expires_at, index_sha256), `packages`,
+  `dependencies` (con su posición), `revoked_keys`. `application_id` = 0x53505344 ("SPSD"), `user_version` = esquema (1).
+- El cliente **verifica la firma antes de descomprimir o abrir nada**, descomprime con tope de 64 MiB, abre en solo
+  lectura con las defensas de SQLite y pasa el resultado por las MISMAS validaciones que el JSON (formato, vigencia,
+  nombres, dependencias). El anti-rollback compara `generated_at` entre ambas formas.
+- `sps -Sy` pide primero el `.db`; si la mirror contesta 404 o el motor lo rechaza (p. ej. esquema nuevo), usa `index.json`.
+- `sps-engine verify-repo` exige que, si existe, el `.db` describa exactamente lo mismo que el JSON.
+- Solo hay una forma guardada en el cliente a la vez (`/var/lib/sps/sync/<repo>/`).
+
 ## index.json
 `format`, `channel`, `repo`, `arch`, `generated_at`, `expires_at` (UTC), `revoked_keys[]`,
 `packages[]` = `{name, package_kind, version, file, size, sha256, manifest_sha256, tag, developer}` (`developer` = huella OpenPGP). `format` es 2: el formato 1 (sin `package_kind`) se rechaza.

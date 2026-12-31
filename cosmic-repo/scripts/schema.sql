@@ -43,6 +43,11 @@ create table if not exists package_versions (
   unique (package_id, version, channel, arch)
 );
 
+-- Dependencias de cada versión (copia de `dependencies` del manifiesto firmado: "nombre", "nombre>=v", "nombre<v").
+-- Migración idempotente; va ANTES de export_index porque una función SQL se valida al crearla.
+alter table package_versions add column if not exists dependencies jsonb not null default '[]'::jsonb
+  check (jsonb_typeof(dependencies) = 'array');
+
 -- Índice público de un (canal, repo, arquitectura). Devuelve el JSON que se firma.
 -- Las claves no activas van en revoked_keys: el cliente debe poner en cuarentena sus paquetes.
 create or replace function export_index(p_channel text, p_repo text, p_arch text, p_valid_hours integer default 168)
@@ -59,7 +64,7 @@ returns jsonb language sql stable as $$
       select jsonb_agg(jsonb_build_object(
                'name', p.name, 'package_kind', p.package_kind, 'version', v.version, 'file', v.filename, 'size', v.size_bytes,
                'sha256', v.sha256, 'manifest_sha256', v.manifest_sha256,
-               'tag', p.tag, 'developer', d.fingerprint) order by p.name, v.version)
+               'tag', p.tag, 'developer', d.fingerprint, 'dependencies', v.dependencies) order by p.name, v.version)
         from package_versions v
         join packages p   on p.id = v.package_id
         join developers d on d.id = v.developer_id

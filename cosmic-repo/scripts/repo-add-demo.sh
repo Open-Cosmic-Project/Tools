@@ -34,6 +34,14 @@ mkdir -p "$W/mirror/pkg/eventhorizon/main/arm64"
 ls "$W/mirror/pkg/eventhorizon/main/arm64/" "$W/mirror/pkg/eventhorizon/main/arm64/"{apps,tools,libs}
 [ -f "$W/mirror/pkg/eventhorizon/main/arm64/tools/fastfetch-2.0-arm64.sps" ] && echo "ok  fastfetch (tool) quedó en tools/"
 jq -r '.packages[] | "\(.name) \(.version) dev=\(.developer[0:8])"' "$W/mirror/pkg/eventhorizon/main/arm64/index.json"
+m="$W/mirror/pkg/eventhorizon/main/arm64"
+if [ -n "${SPS_ENGINE_BIN:-}" ]; then
+  [ -s "$m/index.db.zst" ] && [ -s "$m/index.db.zst.sig" ] && echo "ok  index.db.zst y su firma publicados ($(stat -c %s "$m/index.db.zst") bytes)" || { echo "FALLO: falta index.db.zst(.sig) en la mirror"; exit 1; }
+  mkdir "$W/rk"; gpg --batch --armor --export "$REPO" > "$W/rk/repo.asc"
+  "$SPS_ENGINE_BIN" verify-repo --src "$m" --repo-keys "$W/rk" --keys "$W/dev" >/dev/null && echo "ok  el motor verifica el índice SQLite igual que el JSON"
+  cp -r "$m" "$W/m-bad"; printf 'x' >> "$W/m-bad/index.db.zst"
+  if "$SPS_ENGINE_BIN" verify-repo --src "$W/m-bad" --repo-keys "$W/rk" --keys "$W/dev" >/dev/null 2>&1; then echo "FALLO: aceptó un index.db.zst alterado"; exit 1; else echo "ok  rechazado -> index.db.zst alterado"; fi
+fi
 
 expect_fail() { local name="$1"; shift; if "$@" >"$W/o.txt" 2>&1; then echo "FALLO DE LA PRUEBA: '$name' debió rechazarse"; cat "$W/o.txt"; exit 1; else echo "ok  rechazado -> $name: $(grep -iE 'error|exception|ya |necesito|inválid|no ' "$W/o.txt" | tail -1)"; fi; }
 echo "== 2. casos negativos"

@@ -5,7 +5,7 @@
 # Variables:
 #   PSQL="ssh spsrepo@192.168.1.17 psql -d sps"   (cómo llegar a PostgreSQL; por defecto "psql" local)
 #   DEV_NAME="Nombre"      nombre del desarrollador si la huella aún no está en el catálogo
-#   (el tipo app|tool|library sale del package_kind del manifiesto; sin él, app)
+#   (el tipo app|tool|library sale del package_kind del manifiesto; sin él, app; las dependencias, de `dependencies`)
 #   TAG=app                clase de app (system | bancario | app ...)
 #   PUBLISH=1              1 = visible en el índice; 0 = registrado pero sin publicar
 #   ALLOW_NEW_DEV=1        permite que OTRO desarrollador publique una versión de un paquete existente (rotación de clave tras criogenia)
@@ -31,6 +31,11 @@ name="$(jq -er '.id' <<<"$mf")"; version="$(jq -er '.version' <<<"$mf")"; arch="
 [[ "$name" =~ ^[a-z0-9][a-z0-9._-]*$ ]] || { echo "id '$name' no cabe en el catálogo (a-z 0-9 . _ -)" >&2; exit 1; }
 [[ "$version" =~ ^[0-9][A-Za-z0-9._~-]*$ ]] || { echo "versión '$version' no válida" >&2; exit 1; }
 case "$arch" in arm64|riscv64|x86_64) ;; *) echo "arquitectura '$arch' no publicable (arm64|riscv64|x86_64)" >&2; exit 1 ;; esac
+# Dependencias: se copian TAL CUAL del manifiesto, pero solo si cumplen la gramática del motor (nombre, nombre>=v o nombre<v).
+# Esa validación estricta es también lo que permite interpolarlas en el SQL de abajo sin riesgo de inyección.
+deps="$(jq -c '.dependencies // []' <<<"$mf")"
+jq -e 'type == "array" and length <= 64 and all(.[]; type == "string" and length <= 160 and test("^[a-z0-9][a-z0-9._+-]*((>=|<)[0-9][A-Za-z0-9._+~-]*)?$"))' <<<"$deps" >/dev/null \
+  || { echo "dependencias no válidas en el manifiesto de $fn: $deps" >&2; exit 1; }
 size="$(stat -c %s "$f")"; sha="$(sha256sum "$f" | cut -d' ' -f1)"
 msha="$( (tar --zstd -xOf "$f" .SPS/manifest.json 2>/dev/null || tar --zstd -xOf "$f" ./.SPS/manifest.json) | sha256sum | cut -d' ' -f1)"
 pub=false; [ "$PUBLISH" = 1 ] && pub=true
@@ -50,8 +55,8 @@ begin
   if '$ALLOW_NEW_DEV' <> '1' and exists (select 1 from package_versions where package_id = pk.id and developer_id <> dev.id) then
     raise exception 'el paquete $name ya tiene versiones de OTRO desarrollador; si es una rotación de clave legítima usa ALLOW_NEW_DEV=1';
   end if;
-  insert into package_versions(package_id, developer_id, version, channel, arch, filename, size_bytes, sha256, manifest_sha256, published)
-  values (pk.id, dev.id, '$version', '$channel', '$arch', '$fn', $size, '$sha', '$msha', $pub);
+  insert into package_versions(package_id, developer_id, version, channel, arch, filename, size_bytes, sha256, manifest_sha256, published, dependencies)
+  values (pk.id, dev.id, '$version', '$channel', '$arch', '$fn', $size, '$sha', '$msha', $pub, '$deps'::jsonb);
 end \$\$;
 commit;
 SQL

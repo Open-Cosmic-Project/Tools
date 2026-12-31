@@ -16,7 +16,7 @@ done
 command -v jq >/dev/null || { echo "falta jq" >&2; exit 1; }
 PSQL="${PSQL:-psql}"
 
-mkdir -p "$out"; rm -f "$out"/index.json "$out"/index.json.sig; rm -rf "$out"/apps "$out"/tools "$out"/libs
+mkdir -p "$out"; rm -f "$out"/index.json "$out"/index.json.sig "$out"/index.db.zst "$out"/index.db.zst.sig; rm -rf "$out"/apps "$out"/tools "$out"/libs
 # El SQL va por la entrada estándar (no con -c): si PSQL es "ssh host psql ...", ssh pega los argumentos en una sola cadena
 # y el intérprete remoto se atraganta con los paréntesis; por stdin no hay nada que escapar.
 printf '%s\n' "select jsonb_pretty(export_index('$channel','$repo','$arch',$hours))" | $PSQL -X -At -v ON_ERROR_STOP=1 > "$out/index.json"

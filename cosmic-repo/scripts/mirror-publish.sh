@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Publica una carpeta en la mirror, en DOS pasadas para que el índice nunca apunte a algo que no existe:
-#   1) los archivos (.sps, .img, .efi, sus .sig)   2) al final, index.json / manifest.json y sus .sig
+#   1) los archivos (.sps, .img, .efi, sus .sig)   2) al final, index.json / index.db.zst / manifest.json y sus .sig
 # Uso:  mirror-publish.sh <destino> <pkg|os> <canal> <repo|producto> <arch> <carpeta-origen>
 #   destino = usuario@host:/srv/sps   (o una ruta local para probar)
 #   Ej.:  mirror-publish.sh spspub@192.168.1.17:/srv/sps pkg eventhorizon main arm64 ./out/repo/main
@@ -19,9 +19,9 @@ prune=()
 
 echo "==> 1/2 archivos -> $target"
 rsync -a --delay-updates --chmod=D755,F644 ${prune[@]+"${prune[@]}"} \
-  --exclude='index.json*' --exclude='manifest.json*' -v "$src"/ "$target"
+  --exclude='index.json*' --exclude='index.db.zst*' --exclude='manifest.json*' -v "$src"/ "$target"
 echo "==> 2/2 índice y manifiesto (al final)"
 rsync -a --delay-updates --chmod=D755,F644 \
-  --include='index.json' --include='index.json.sig' --include='manifest.json' --include='manifest.json.sig' \
+  --include='index.json' --include='index.json.sig' --include='index.db.zst' --include='index.db.zst.sig' --include='manifest.json' --include='manifest.json.sig' \
   --exclude='*' -v "$src"/ "$target"
 echo "listo."
