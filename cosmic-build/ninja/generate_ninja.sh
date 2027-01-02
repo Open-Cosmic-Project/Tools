@@ -114,6 +114,7 @@ done
   sec_stage1
   sec_stage2
   sec_stage3
+  sec_sdk
   sec_groups
   sec_prepare
   platform_emit

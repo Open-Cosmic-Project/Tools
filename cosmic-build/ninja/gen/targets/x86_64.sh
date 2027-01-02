@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # OJO: la ruta x86_64 aún no tiene sysroot propio ni se ha probado la UKI/kernel (bzImage en vez de Image.gz).
 CROSS_PREFIX=""
+CC_COMPILER="gcc"
 CXX_COMPILER="g++"
 KERNEL_ARCH="x86_64"
 GO_ARCH="amd64"

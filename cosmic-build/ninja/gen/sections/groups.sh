@@ -37,6 +37,11 @@ build ui: phony \
   $BIN_DIR/cosmic-term \
   $BIN_DIR/creationde
 
+build sdk: phony \
+  $BIN_DIR/libcosmic_ui_core.so \
+  $TEMP_DIR/sdk/abi_check_c.stamp \
+  $TEMP_DIR/sdk/abi_check_cpp.stamp
+
 build stage1: phony $TEMP_DIR/initrd-base.img
 
 build stage2: phony $TEMP_DIR/system-ui.img

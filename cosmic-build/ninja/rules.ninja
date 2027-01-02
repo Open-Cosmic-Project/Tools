@@ -50,3 +50,12 @@ rule cargo_standalone
   command = cd $root_dir && env CARGO_TARGET_DIR=$root_dir/target/standalone cargo build --release --manifest-path $manifest --target $rust_target && cp $root_dir/target/standalone/$rust_target/release/$bin_name $out
   description = CARGO_STANDALONE
   pool = console
+
+rule cargo_cdylib
+  command = env $cargo_env CARGO_TARGET_DIR=$root_dir/target RUSTFLAGS='--cfg product="$product" --cfg channel="$channel" -C link-arg=-Wl,-rpath-link=$root_dir/toolchain/sysroot-$arch/usr/lib' COSMICOS_PRODUCT=$product COSMICOS_TARGET=$arch COSMICOS_CHANNEL=$channel cargo build --release -p $package --lib --target $rust_target && cp $root_dir/target/$rust_target/release/lib$lib_name.so $out
+  description = CARGO_CDYLIB
+  pool = console
+
+rule cc_check
+  command = $compiler $std -Wall -Wextra -Wpedantic -Werror -I$include_dir -c $in -o /dev/null && touch $out
+  description = ABI_CHECK

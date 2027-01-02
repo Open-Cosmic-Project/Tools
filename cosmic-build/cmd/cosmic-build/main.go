@@ -117,6 +117,7 @@ func main() {
 		fmt.Printf("  %smilestone1%s      Compila crates del Hito 1 (Rust + Go) [Por defecto]\n", ColorGreen, ColorReset)
 		fmt.Printf("  %skernel%s          Compila el kernel Linux LTS con defconfig endurecido\n", ColorGreen, ColorReset)
 		fmt.Printf("  %simage%s           Empaqueta la imagen única del sistema en out/$PRODUCT-$TARGET/bin/\n", ColorGreen, ColorReset)
+		fmt.Printf("  %ssdk%s             Compila bibliotecas cargables CosmicUI (.so) y valida cabeceras C11/C++20\n", ColorGreen, ColorReset)
 		fmt.Printf("  %sall%s             Compila todo el sistema y empaqueta la imagen única\n", ColorGreen, ColorReset)
 		fmt.Printf("  %scheck%s           Verifica integridad y sumas SHA-256 de los artefactos en bin/\n", ColorGreen, ColorReset)
 		fmt.Printf("  %sprepare%s         Compila las librerías C del sysroot (toolchain/sysroot.sh); 'all' ya lo hace solo si falta\n", ColorGreen, ColorReset)
@@ -183,7 +184,7 @@ func main() {
 	// Ejecutar acción
 	startTime := time.Now()
 	switch cfg.Action {
-	case "milestone1", "all", "kernel", "image", "uki", "stage1", "stage2", "ui", "cmdline", "csh",
+	case "milestone1", "all", "kernel", "image", "uki", "stage1", "stage2", "ui", "sdk", "cmdline", "csh",
 		"prepare", "prepare-gpu", "vbox":
 		err = runNinjaBuild(&cfg)
 	case "check":

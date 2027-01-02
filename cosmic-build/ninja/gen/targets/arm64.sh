@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 CROSS_PREFIX="aarch64-linux-gnu-"
+CC_COMPILER="aarch64-linux-gnu-gcc"
 CXX_COMPILER="aarch64-linux-gnu-g++"
 KERNEL_ARCH="arm64"
 GO_ARCH="arm64"

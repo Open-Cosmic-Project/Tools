@@ -19,6 +19,7 @@ go_arch = $GO_ARCH
 rust_target = $RUST_TARGET
 cargo_env = $CARGO_ENV
 cross = $CROSS_PREFIX
+cc = $CC_COMPILER
 cxx = $CXX_COMPILER
 product = $PRODUCT
 channel = $CHANNEL

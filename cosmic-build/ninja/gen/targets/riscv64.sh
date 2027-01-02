@@ -1,5 +1,6 @@
 # shellcheck shell=bash
 CROSS_PREFIX="riscv64-linux-gnu-"
+CC_COMPILER="riscv64-linux-gnu-gcc"
 CXX_COMPILER="g++"
 KERNEL_ARCH="riscv"
 GO_ARCH="riscv64"
